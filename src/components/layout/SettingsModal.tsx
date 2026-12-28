@@ -165,7 +165,7 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
       <div className="space-y-4">
         <SectionCard title="Sound" icon={<span className="text-base">🎧</span>}>
           <p className="mb-2 text-xs leading-relaxed text-brown">
-            Sound is off by default. Nothing plays until you turn it on. Every sound here is original and gentle.
+            Sound is off by default. Nothing plays until you turn it on. Sound effects and ambience are original and gentle. Our songs play only when you choose a song.
           </p>
           <div className="rounded-2xl border border-brown/10 bg-cream/70 px-4 py-1">
             <Switch
@@ -180,12 +180,12 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
           </div>
           <div className="mt-3 grid gap-x-5 sm:grid-cols-2">
             <div className="rounded-2xl border border-brown/10 bg-cream/70 px-4 py-1">
-              <Switch checked={audio.musicOn} onChange={(next) => updateAudio({ musicOn: next })} label="Gentle music" hint="Original music-box melody." />
+              <Switch checked={audio.musicOn} onChange={(next) => updateAudio({ musicOn: next })} label="Soundtrack music" hint="Our six songs. Play them from Our Soundtrack or the music player." />
               <Switch checked={audio.sfxOn} onChange={(next) => updateAudio({ sfxOn: next })} label="Game sounds" hint="Catch, combo and café sounds." />
               <Switch checked={audio.ambienceOn} onChange={(next) => updateAudio({ ambienceOn: next })} label="Ambient background" hint="Soft atmosphere for our world." />
             </div>
             <div className="rounded-2xl border border-brown/10 bg-cream/70 px-4 py-1">
-              <VolumeSlider label="Music volume" value={audio.musicVolume} onChange={(value) => updateAudio({ musicVolume: value })} disabled={audio.muted || !audio.musicOn} />
+              <VolumeSlider label="Soundtrack volume" value={audio.musicVolume} onChange={(value) => updateAudio({ musicVolume: value })} disabled={audio.muted || !audio.musicOn} />
               <VolumeSlider label="Game sound volume" value={audio.sfxVolume} onChange={(value) => updateAudio({ sfxVolume: value })} disabled={audio.muted || !audio.sfxOn} />
               <VolumeSlider label="Ambience volume" value={audio.ambienceVolume} onChange={(value) => updateAudio({ ambienceVolume: value })} disabled={audio.muted || !audio.ambienceOn} />
             </div>

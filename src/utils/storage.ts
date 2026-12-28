@@ -11,7 +11,9 @@ import type {
   MatchRecord,
   MatchStats,
   ProgressState,
+  SavedSnowman,
   Season,
+  SnowyDaysState,
   TreeState,
   TreeTheme,
 } from '../types';
@@ -92,6 +94,15 @@ export const defaultAudioPrefs = (): AudioPrefs => ({
   ambienceVolume: 0.4,
 });
 
+export const defaultSnowyDays = (): SnowyDaysState => ({
+  built: 0,
+  largeBuilt: 0,
+  milestones: [],
+  together: false,
+  snowmen: [],
+  bestChallenge: 0,
+});
+
 export const defaultTree = (): TreeState => ({
   growth: INITIAL_GROWTH,
   ripe: INITIAL_RIPE,
@@ -144,7 +155,8 @@ export const createDefaultProgress = (): ProgressState => ({
   openedLetters: [],
   achievements: [],
   favouriteNotes: [],
-  favouriteSongId: null,
+  favouriteSongIds: [],
+  snowyDays: defaultSnowyDays(),
   eggsFound: [],
   rewardsCollected: [],
   audio: defaultAudioPrefs(),
@@ -229,6 +241,43 @@ const sanitizeMatchStats = (raw: unknown): MatchStats => {
   };
 };
 
+const sanitizeSnowman = (raw: unknown, index: number): SavedSnowman | null => {
+  if (!isRecord(raw)) return null;
+  const name = raw.name === 'Ae-sun' || raw.name === 'Gwan-sik' ? raw.name : null;
+  const baseR = numberOr(raw.baseR, 0, 6, 140);
+  const headR = numberOr(raw.headR, 0, 4, 120);
+  if (baseR <= 0 || headR <= 0) return null;
+  return {
+    id: typeof raw.id === 'string' && raw.id ? raw.id : `snowman-${index + 1}`,
+    x: numberOr(raw.x, 0.5, 0.06, 0.94),
+    baseR,
+    headR,
+    name,
+    style: intOr(raw.style, 0, 0, 5),
+  };
+};
+
+const sanitizeSnowyDays = (raw: unknown): SnowyDaysState => {
+  const r = asRecord(raw);
+  const milestones = unique(
+    (Array.isArray(r.milestones) ? r.milestones : [])
+      .filter((item): item is number => typeof item === 'number' && Number.isInteger(item) && item >= 1 && item <= 5),
+  );
+  const snowmen = (Array.isArray(r.snowmen) ? r.snowmen : [])
+    .map((item, index) => sanitizeSnowman(item, index))
+    .filter((item): item is SavedSnowman => item !== null)
+    .slice(-40);
+  const together = boolOr(r.together, false) || milestones.includes(4);
+  return {
+    built: Math.max(intOr(r.built, snowmen.length), snowmen.length),
+    largeBuilt: intOr(r.largeBuilt, 0),
+    milestones,
+    together,
+    snowmen,
+    bestChallenge: intOr(r.bestChallenge, 0, 0, 9999),
+  };
+};
+
 const sanitizeTree = (raw: unknown): TreeState => {
   const r = asRecord(raw);
   const theme = isTreeTheme(r.theme) ? (r.theme as TreeTheme) : 'countryside';
@@ -305,7 +354,12 @@ export function sanitizeProgress(input: unknown): ProgressState {
     openedLetters: unique(stringsOr(input.openedLetters)),
     achievements: unique(achievementsRaw),
     favouriteNotes: unique(stringsOr(input.favouriteNotes)),
-    favouriteSongId: typeof input.favouriteSongId === 'string' ? input.favouriteSongId : null,
+    // Migrate the old single favourite to the new list of favourite songs.
+    favouriteSongIds: unique([
+      ...stringsOr(input.favouriteSongIds),
+      ...(typeof input.favouriteSongId === 'string' && input.favouriteSongId ? [input.favouriteSongId] : []),
+    ]),
+    snowyDays: sanitizeSnowyDays(input.snowyDays),
     eggsFound: unique(eggsFound),
     rewardsCollected: unique(stringsOr(input.rewardsCollected)),
     audio,

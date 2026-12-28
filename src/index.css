@@ -448,6 +448,32 @@
   animation: matchPop 0.5s ease;
 }
 
+@keyframes goldenPetalDrift {
+  0% {
+    transform: translate3d(0, -10%, 0) rotate(0deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.75;
+  }
+  50% {
+    transform: translate3d(18px, 46vh, 0) rotate(120deg);
+  }
+  88% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translate3d(-12px, 104vh, 0) rotate(260deg);
+    opacity: 0;
+  }
+}
+
+.golden-petal {
+  animation: goldenPetalDrift 13s linear infinite;
+  pointer-events: none;
+  will-change: transform;
+}
+
 @keyframes sparklePulse {
   0%,
   100% {

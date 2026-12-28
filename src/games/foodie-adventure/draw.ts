@@ -990,9 +990,35 @@ function drawMagnetItem(ctx: CanvasRenderingContext2D, x: number, y: number, tim
   ctx.restore();
 }
 
+function drawObstacleBadge(ctx: CanvasRenderingContext2D, y: number): void {
+  ctx.save();
+  ctx.translate(0, y);
+  ctx.fillStyle = 'rgba(255, 246, 224, 0.95)';
+  ctx.strokeStyle = '#B85D54';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(0, 0, 9.5, 0, TAU);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#B85D54';
+  ctx.font = '800 13px "Nunito", system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('!', 0, 0.5);
+  ctx.restore();
+}
+
 function drawPuddle(ctx: CanvasRenderingContext2D, x: number, y: number, time: number): void {
   ctx.save();
   ctx.translate(x, y + 2);
+  // Soft warning halo so puddles are easy to spot early.
+  const halo = ctx.createRadialGradient(0, 0, 6, 0, 0, 34);
+  halo.addColorStop(0, 'rgba(255, 240, 214, 0.5)');
+  halo.addColorStop(1, 'rgba(255, 240, 214, 0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(0, 0, 34, 0, TAU);
+  ctx.fill();
   const grad = ctx.createLinearGradient(0, -14, 0, 14);
   grad.addColorStop(0, '#B7D3DD');
   grad.addColorStop(1, '#7FA5B5');
@@ -1014,12 +1040,21 @@ function drawPuddle(ctx: CanvasRenderingContext2D, x: number, y: number, time: n
   ctx.stroke();
   // Tiny warning glint
   drawSparkle(ctx, 16, -8, 4.5, 'rgba(255, 250, 235, 0.9)');
+  drawObstacleBadge(ctx, -34);
   ctx.restore();
 }
 
 function drawCrate(ctx: CanvasRenderingContext2D, x: number, y: number): void {
   ctx.save();
   ctx.translate(x, y);
+  // Soft warning halo so crates are easy to spot early.
+  const halo = ctx.createRadialGradient(0, 0, 10, 0, 0, 42);
+  halo.addColorStop(0, 'rgba(255, 240, 214, 0.55)');
+  halo.addColorStop(1, 'rgba(255, 240, 214, 0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(0, 0, 42, 0, TAU);
+  ctx.fill();
   ctx.fillStyle = '#B98253';
   ctx.strokeStyle = '#7A4E2B';
   ctx.lineWidth = 2.8;
@@ -1060,6 +1095,7 @@ function drawCrate(ctx: CanvasRenderingContext2D, x: number, y: number): void {
   ctx.ellipse(5, -12, 5, 2.6, -0.5, 0, TAU);
   ctx.fill();
   drawSparkle(ctx, 17, -15, 4, 'rgba(255, 248, 230, 0.85)');
+  drawObstacleBadge(ctx, -36);
   ctx.restore();
 }
 

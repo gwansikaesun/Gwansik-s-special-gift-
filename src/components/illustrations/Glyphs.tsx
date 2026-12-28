@@ -19,6 +19,7 @@ export type GlyphName =
   | 'soundtrack'
   | 'memories'
   | 'seasons'
+  | 'winter'
   | 'sun'
   | 'moon'
   | 'star';
@@ -290,6 +291,25 @@ function renderGlyph(name: GlyphName) {
           <circle cx="44" cy="43" r="3" fill="#E7B24C" />
           <path d="M20 43 C24 42 25 47 21 49 C19 46 18 44 20 43Z" fill={C.burnt} />
           <path d="M20 19 V25 M17 22 H23 M18 20 L22 24 M22 20 L18 24" stroke={C.forest} strokeWidth="1.6" strokeLinecap="round" />
+        </g>
+      );
+    case 'winter':
+      return (
+        <g>
+          <ellipse cx="32" cy="58" rx="24" ry="4" fill="#5F7F95" opacity="0.25" />
+          <circle cx="32" cy="43" r="15" fill="#FFFDF7" stroke="#7A93A8" strokeWidth="2.2" />
+          <circle cx="32" cy="24" r="11" fill="#FFFDF7" stroke="#7A93A8" strokeWidth="2.2" />
+          <circle cx="28" cy="22" r="1.6" fill={C.ink} />
+          <circle cx="36" cy="22" r="1.6" fill={C.ink} />
+          <path d="M32 24 L38 26.5 L32 27.5Z" fill={C.tangerine} stroke={C.burnt} strokeWidth="0.6" />
+          <path d="M28 29 Q32 32 36 29" fill="none" stroke={C.ink} strokeWidth="1.4" strokeLinecap="round" />
+          <circle cx="32" cy="39" r="1.6" fill={C.night} />
+          <circle cx="32" cy="45" r="1.6" fill={C.night} />
+          <path d="M17 37 L6 31 M17 39 L6 41 M47 37 L58 31 M47 39 L58 41" fill="none" stroke={C.brown} strokeWidth="2" strokeLinecap="round" />
+          <path d="M22 14 C24 9 30 8 32 12" fill="none" stroke="#5F7F95" strokeWidth="2" strokeLinecap="round" />
+          <path d="M42 14 C40 9 34 8 32 12" fill="none" stroke="#5F7F95" strokeWidth="2" strokeLinecap="round" />
+          <path d="M22 32 H42" stroke="#D6A19A" strokeWidth="4" strokeLinecap="round" />
+          <path d="M38 33 L42 48" stroke="#D6A19A" strokeWidth="4" strokeLinecap="round" />
         </g>
       );
     case 'sun':

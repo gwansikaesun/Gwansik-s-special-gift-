@@ -34,6 +34,10 @@ Thumbs.db
 # Still excluded: credentials, env files, private photographs and personal media.
 /public/private-photos/*
 !/public/private-photos/README.md
+# Copyrighted songs: local development copies only, never committed.
+/audio/
+/public/audio/*
+!/public/audio/README.md
 .env
 .env.*
 !.env.example

@@ -315,6 +315,16 @@ export default function PerfectMatch() {
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, []);
 
+  /* Lock page scrolling only while a round is active. */
+  useEffect(() => {
+    if (phase !== 'playing' && phase !== 'paused') return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [phase]);
+
   /* Clean up all timers when leaving the game. */
   useEffect(
     () => () => {
@@ -402,19 +412,24 @@ export default function PerfectMatch() {
   const totalPairs = cards.length / 2;
   const activeRecord = state.highScores.match[difficulty];
 
+  const activeRound = phase === 'playing' || phase === 'paused';
   const gridClass =
-    difficulty === 'easy'
-      ? 'grid-cols-3 sm:grid-cols-4'
+    difficulty === 'hard'
+      ? 'grid-cols-6 gap-1.5 sm:gap-2.5'
       : difficulty === 'medium'
-        ? 'grid-cols-4'
-        : 'grid-cols-4 sm:grid-cols-6';
+        ? 'grid-cols-4 gap-2 sm:gap-2.5'
+        : 'grid-cols-4 gap-2 sm:gap-2.5';
   const maxWidthClass =
-    difficulty === 'easy' ? 'max-w-[430px]' : difficulty === 'medium' ? 'max-w-[510px]' : 'max-w-[680px]';
+    difficulty === 'easy' ? 'max-w-[420px]' : difficulty === 'medium' ? 'max-w-[440px]' : 'max-w-[560px]';
 
   return (
-    <div className="mx-auto w-full max-w-3xl">
-      <div className="relative overflow-hidden rounded-[1.75rem] border-2 border-brown/20 bg-[#F9E7CD] shadow-lift">
-        <div className="m-3 rounded-[1.5rem] sm:m-4">
+    <div className={activeRound ? 'fixed inset-0 z-[80] flex flex-col bg-[#F9E7CD] p-2 sm:p-3' : 'mx-auto w-full max-w-3xl'}>
+      <div
+        className={`relative overflow-hidden rounded-[1.75rem] border-2 border-brown/20 bg-[#F9E7CD] shadow-lift ${
+          activeRound ? 'flex min-h-0 flex-1 flex-col' : ''
+        }`}
+      >
+        <div className={activeRound ? 'm-2 flex min-h-0 flex-1 flex-col rounded-[1.5rem] sm:m-3' : 'm-3 rounded-[1.5rem] sm:m-4'}>
           {/* ───────────── Ready ───────────── */}
           {phase === 'ready' && (
             <div className="paper-card rounded-[1.5rem] p-4 text-center sm:p-6">
@@ -476,7 +491,7 @@ export default function PerfectMatch() {
 
           {/* ───────────── Playing / Paused ───────────── */}
           {(phase === 'playing' || phase === 'paused') && (
-            <div className="paper-card rounded-[1.5rem] p-3 sm:p-4">
+            <div className="paper-card flex min-h-0 flex-1 flex-col rounded-[1.5rem] p-2.5 sm:p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5 text-xs font-extrabold">
                   <span className="inline-flex items-center gap-1 rounded-full border border-brown/15 bg-cream/95 px-2.5 py-1 text-ink shadow-soft">
@@ -496,16 +511,33 @@ export default function PerfectMatch() {
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <span className="hidden rounded-full bg-cream/80 px-2.5 py-1 text-[11px] font-extrabold text-brown sm:inline">
+                  <span className="hidden rounded-full bg-cream/80 px-2.5 py-1 text-[11px] font-extrabold text-brown md:inline">
                     Best {activeRecord ? `${activeRecord.moves} moves · ${formatClock(activeRecord.time)}` : '—'}
                   </span>
                   <button
                     type="button"
-                    onClick={togglePause}
-                    className="inline-flex h-10 min-w-[44px] items-center justify-center rounded-full border border-brown/15 bg-cream/95 px-3 text-sm font-extrabold text-brown shadow-soft transition hover:bg-cream active:scale-95"
-                    aria-label={phase === 'paused' ? 'Resume game' : 'Pause game (P)'}
+                    onClick={goReady}
+                    className="inline-flex h-10 min-w-[44px] items-center justify-center rounded-full border border-brown/15 bg-cream/95 px-2.5 text-xs font-extrabold text-brown shadow-soft transition hover:bg-cream active:scale-95"
+                    aria-label="Exit round and return to the card table"
                   >
-                    {phase === 'paused' ? '▶' : '❚❚'}
+                    ← Exit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => startRound(difficulty)}
+                    className="inline-flex h-10 min-w-[44px] items-center justify-center rounded-full border border-brown/15 bg-cream/95 px-2.5 text-sm font-extrabold text-brown shadow-soft transition hover:bg-cream active:scale-95"
+                    aria-label="Restart round"
+                  >
+                    ↺
+                  </button>
+                  <button
+                    type="button"
+                    onClick={togglePause}
+                    disabled={phase === 'paused'}
+                    className="inline-flex h-10 min-w-[44px] items-center justify-center rounded-full border border-brown/15 bg-cream/95 px-3 text-sm font-extrabold text-brown shadow-soft transition hover:bg-cream active:scale-95 disabled:opacity-45"
+                    aria-label="Pause game (P)"
+                  >
+                    ❚❚
                   </button>
                 </div>
               </div>
@@ -533,7 +565,8 @@ export default function PerfectMatch() {
                 </AnimatePresence>
               </div>
 
-              <div className={`relative mx-auto mt-2 grid w-full gap-2 sm:gap-2.5 ${gridClass} ${maxWidthClass}`} role="group" aria-label={`Memory cards, ${totalPairs} pairs, ${DIFFICULTY_LABEL[difficulty]} mode`}>
+              <div className="flex min-h-0 flex-1 items-center overflow-y-auto overscroll-contain px-0.5 py-1">
+              <div className={`relative mx-auto my-auto grid w-full ${gridClass} ${maxWidthClass}`} role="group" aria-label={`Memory cards, ${totalPairs} pairs, ${DIFFICULTY_LABEL[difficulty]} mode`}>
                 {cards.map((card, index) => {
                   const faceUp = card.flipped || card.matched;
                   const label = faceUp
@@ -546,8 +579,8 @@ export default function PerfectMatch() {
                       onClick={() => flipCard(card.uid)}
                       aria-label={label}
                       aria-disabled={locked || card.matched}
-                      className={`card-3d relative block aspect-[4/5] w-full rounded-[1.1rem] p-0 text-left transition ${
-                        card.matched ? 'match-pop cursor-default' : locked ? 'cursor-wait' : 'cursor-pointer hover:-translate-y-0.5'
+                                                className={`card-3d relative block aspect-[4/5] w-full rounded-[1.1rem] p-0 text-left transition ${
+                        card.matched ? 'match-pop cursor-default ring-2 ring-tangerine/70' : locked ? 'cursor-wait' : 'cursor-pointer hover:-translate-y-0.5'
                       }`}
                     >
                       <span className={`card-3d-inner ${faceUp ? 'is-flipped' : ''}`}>
@@ -561,20 +594,20 @@ export default function PerfectMatch() {
                           }}
                           aria-hidden="true"
                         >
-                          <span className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-[#FFF5E4]/70 bg-[#FFF5E4]/90 shadow-sm sm:h-11 sm:w-11">
-                            <Glyph name="tangerine" className="h-8 w-8 sm:h-9 sm:w-9" />
+                          <span className="flex h-8 w-8 items-center justify-center rounded-full border-2 border-[#FFF5E4]/70 bg-[#FFF5E4]/90 shadow-sm sm:h-11 sm:w-11">
+                            <Glyph name="tangerine" className="h-6 w-6 sm:h-9 sm:w-9" />
                           </span>
                         </span>
 
                         {/* Front face: the original illustration and its name */}
                         <span
-                          className={`card-face card-face-back flex flex-col items-center justify-center gap-1 border-[3px] p-1.5 ${
+                          className={`card-face card-face-back flex flex-col items-center justify-center gap-0.5 border-2 p-1 sm:gap-1 sm:border-[3px] sm:p-1.5 ${
                             card.matched ? 'border-tangerine bg-[#FFF3DF]' : 'border-[#E2BE8E] bg-[#FFFDF7]'
                           }`}
                           aria-hidden="true"
                         >
-                          <Glyph name={card.glyph} className="h-10 w-10 shrink-0 sm:h-12 sm:w-12" />
-                          <span className="text-center text-[9px] font-extrabold leading-tight text-brown sm:text-[11px]">
+                          <Glyph name={card.glyph} className="h-7 w-7 shrink-0 sm:h-11 sm:w-11" />
+                          <span className="line-clamp-2 text-center text-[8px] font-extrabold leading-[1.05] text-brown sm:text-[11px]">
                             {card.label}
                           </span>
                           {card.matched && (
@@ -588,7 +621,8 @@ export default function PerfectMatch() {
                   );
                 })}
               </div>
-              <p className="mt-3 text-center text-[11px] font-semibold leading-relaxed text-brown/75">
+              </div>
+              <p className="mt-1.5 shrink-0 text-center text-[11px] font-semibold leading-relaxed text-brown/75 sm:mt-2">
                 {locked && phase === 'playing' ? 'Look closely...' : 'P pauses the game. Take all the time you need.'}
               </p>
             </div>
@@ -667,7 +701,8 @@ export default function PerfectMatch() {
         </div>
       </div>
 
-      {/* Records + how to play */}
+      {/* Records + how to play (hidden during an active round) */}
+      {!activeRound && (
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         <section className="paper-card rounded-[1.5rem] p-4" aria-labelledby="match-records-title">
           <h2 id="match-records-title" className="font-display text-lg font-extrabold">
@@ -718,11 +753,12 @@ export default function PerfectMatch() {
           </ul>
         </section>
       </div>
+      )}
 
       {/* Pause overlay */}
       {phase === 'paused' && (
         <div
-          className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-[#2e2015]/50 p-4 backdrop-blur-[2px]"
+          className="fixed inset-0 z-[90] flex items-center justify-center overflow-y-auto bg-[#2e2015]/50 p-4 backdrop-blur-[2px]"
           role="dialog"
           aria-modal="true"
           aria-label="Game paused"
@@ -754,6 +790,9 @@ export default function PerfectMatch() {
               >
                 Change difficulty
               </button>
+              <Link to="/village" className="btn-ghost w-full" onClick={() => playSfx('click')}>
+                Exit to the village
+              </Link>
             </div>
           </motion.div>
         </div>

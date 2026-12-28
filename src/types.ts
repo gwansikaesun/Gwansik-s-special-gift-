@@ -35,7 +35,8 @@ export type LocationId =
   | 'kothamalli'
   | 'letters'
   | 'memories'
-  | 'seasons';
+  | 'seasons'
+  | 'winter';
 
 export type AchievementId =
   | 'pavii-foodie'
@@ -46,7 +47,8 @@ export type AchievementId =
   | 'little-miss-high-score'
   | 'kothamalli-superstar'
   | 'royal-cafe-expert'
-  | 'keeper-of-our-memories';
+  | 'keeper-of-our-memories'
+  | 'snowmates-forever';
 
 export type EggId =
   | 'moon-goodnight'
@@ -148,6 +150,27 @@ export interface TreeState {
   activeDecor: string[];
 }
 
+export interface SavedSnowman {
+  id: string;
+  /** Horizontal position as a fraction (0..1) of the play area width. */
+  x: number;
+  /** Base ball radius in CSS pixels at the saved scene size. */
+  baseR: number;
+  headR: number;
+  name: 'Ae-sun' | 'Gwan-sik' | null;
+  style: number;
+}
+
+export interface SnowyDaysState {
+  built: number;
+  largeBuilt: number;
+  /** Cozy mode milestones already awarded (levels 1..5). */
+  milestones: number[];
+  together: boolean;
+  snowmen: SavedSnowman[];
+  bestChallenge: number;
+}
+
 export interface ProgressState {
   version: 1;
   introComplete: boolean;
@@ -174,7 +197,8 @@ export interface ProgressState {
   openedLetters: string[];
   achievements: AchievementId[];
   favouriteNotes: string[];
-  favouriteSongId: string | null;
+  favouriteSongIds: string[];
+  snowyDays: SnowyDaysState;
   eggsFound: EggId[];
   rewardsCollected: string[];
   audio: AudioPrefs;

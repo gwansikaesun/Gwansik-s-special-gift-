@@ -16,6 +16,7 @@ import type {
   EggId,
   FoodId,
   ProgressState,
+  SavedSnowman,
   Season,
   TreeTheme,
 } from '../types';
@@ -25,6 +26,12 @@ import { getDailyChallenges, type CafeChallenge } from '../config/cafeChallenges
 import { dailyNotes, eggMessages } from '../config/messages';
 import { gardenNotes, getLetterById, isLetterUnlocked } from '../config/letters';
 import { getReward, isRewardUnlocked } from '../config/rewards';
+import {
+  MAX_SAVED_SNOWMEN,
+  SNOWY_MILESTONES,
+  TOGETHER_DISTANCE_FRACTION,
+  type SnowyMilestone,
+} from '../config/snowy';
 import { songs } from '../config/songs';
 import { toDateKey, daysBetweenKeys } from '../utils/date';
 import { finalizeProgress, freshDailyCafe } from '../utils/progress';
@@ -105,6 +112,18 @@ interface ProgressContextValue {
   updateAudio: (partial: Partial<AudioPrefs>) => void;
   toggleFavouriteNote: (noteId: string) => void;
   toggleFavouriteSong: (songId: string) => void;
+  /** Add a finished snowman, award any newly reached cozy milestones once, and save the scene. */
+  recordSnowman: (payload: {
+    snowman: SavedSnowman;
+    large: boolean;
+    /** Existing snowmen whose names change when a pair is placed together. */
+    renamed?: { id: string; name: 'Ae-sun' | 'Gwan-sik' }[];
+  }) => {
+    newMilestones: SnowyMilestone[];
+    togetherNow: boolean;
+  };
+  /** Save a new personal best for the 120-second snowman challenge. */
+  recordSnowyChallenge: (count: number) => { newBest: boolean; best: number };
   discoverEgg: (eggId: EggId) => boolean;
   openLetter: (letterId: string) => OpenLetterResult;
   recordGarden: (payload: GardenResultPayload) => {
@@ -166,10 +185,15 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
         (achievement) => next.achievements.includes(achievement.id) && !prev.achievements.includes(achievement.id),
       );
       for (const achievement of newAchievements) {
-        addToast(`${achievement.title} unlocked! +${achievement.loveReward} Love Points`, {
-          tone: 'achievement',
-          duration: 5200,
-        });
+        addToast(
+          achievement.loveReward > 0
+            ? `${achievement.title} unlocked! +${achievement.loveReward} Love Points`
+            : `${achievement.title} unlocked!`,
+          {
+            tone: 'achievement',
+            duration: 5200,
+          },
+        );
       }
       return { prev, state: next, newAchievements };
     },
@@ -220,10 +244,91 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
   const toggleFavouriteSong = useCallback(
     (songId: string) => {
       if (!songs.some((song) => song.id === songId)) return;
-      commit((prev) => ({
-        ...prev,
-        favouriteSongId: prev.favouriteSongId === songId ? null : songId,
-      }));
+      commit((prev) => {
+        const has = prev.favouriteSongIds.includes(songId);
+        return {
+          ...prev,
+          favouriteSongIds: has
+            ? prev.favouriteSongIds.filter((id) => id !== songId)
+            : [...prev.favouriteSongIds, songId],
+        };
+      });
+    },
+    [commit],
+  );
+
+  const recordSnowman = useCallback(
+    (payload: {
+      snowman: SavedSnowman;
+      large: boolean;
+      renamed?: { id: string; name: 'Ae-sun' | 'Gwan-sik' }[];
+    }) => {
+      let newMilestones: SnowyMilestone[] = [];
+      let togetherNow = false;
+      commit((prev) => {
+        const current = prev.snowyDays;
+        if (current.snowmen.some((item) => item.id === payload.snowman.id)) return prev;
+        const built = current.built + 1;
+        const largeBuilt = current.largeBuilt + (payload.large ? 1 : 0);
+        const beside = current.snowmen.some(
+          (item) =>
+            item.id !== payload.snowman.id && Math.abs(item.x - payload.snowman.x) <= TOGETHER_DISTANCE_FRACTION,
+        );
+        const together = current.together || beside;
+        togetherNow = beside && !current.together;
+
+        const earned = new Set(current.milestones);
+        if (built >= 1) earned.add(1);
+        if (largeBuilt >= 1) earned.add(2);
+        if (built >= 2) earned.add(3);
+        if (together) earned.add(4);
+        if (built >= 5) earned.add(5);
+        newMilestones = SNOWY_MILESTONES.filter(
+          (milestone) => earned.has(milestone.level) && !current.milestones.includes(milestone.level),
+        );
+        const lp = newMilestones.reduce((sum, milestone) => sum + milestone.lp, 0);
+        const renameMap = new Map((payload.renamed ?? []).map((item) => [item.id, item.name]));
+        const snowmen = [...current.snowmen.map((item) => (renameMap.has(item.id) ? { ...item, name: renameMap.get(item.id)! } : item)), payload.snowman].slice(
+          -MAX_SAVED_SNOWMEN,
+        );
+
+        return {
+          ...prev,
+          lovePoints: prev.lovePoints + lp,
+          snowyDays: {
+            ...current,
+            built,
+            largeBuilt,
+            together,
+            milestones: SNOWY_MILESTONES.map((milestone) => milestone.level).filter((level) => earned.has(level)),
+            snowmen,
+          },
+        };
+      });
+      for (const milestone of newMilestones) {
+        addToast(`Level ${milestone.level} — ${milestone.title}! +${milestone.lp} Love Points`, {
+          tone: 'reward',
+          duration: 4800,
+        });
+      }
+      return { newMilestones, togetherNow };
+    },
+    [addToast, commit],
+  );
+
+  const recordSnowyChallenge = useCallback(
+    (count: number) => {
+      let newBest = false;
+      const result = commit((prev) => {
+        const safeCount = Math.max(0, Math.floor(count));
+        if (safeCount <= prev.snowyDays.bestChallenge) return prev;
+        newBest = true;
+        return {
+          ...prev,
+          snowyDays: { ...prev.snowyDays, bestChallenge: safeCount },
+        };
+      });
+      return { newBest, best: result.state.snowyDays.bestChallenge };
     },
     [commit],
   );
@@ -726,6 +831,8 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
     updateAudio,
     toggleFavouriteNote,
     toggleFavouriteSong,
+    recordSnowman,
+    recordSnowyChallenge,
     discoverEgg,
     openLetter,
     recordGarden,

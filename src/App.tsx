@@ -3,6 +3,8 @@ import { BrowserRouter, Navigate, Route, Routes, useSearchParams } from 'react-r
 import { ToastProvider } from './context/ToastContext';
 import { ProgressProvider, useProgress } from './context/ProgressContext';
 import { AudioProvider } from './context/AudioContext';
+import { MusicProvider } from './context/MusicContext';
+import { FullPlayer, MiniPlayer } from './components/music/MusicPlayer';
 import { personalConfig } from './config/personal';
 import SiteLayout from './components/layout/SiteLayout';
 import { FloatingKrishna } from './components/layout/FloatingKrishna';
@@ -22,6 +24,7 @@ const SoundtrackPage = lazy(() => import('./pages/SoundtrackPage'));
 const KothamalliPage = lazy(() => import('./pages/KothamalliPage'));
 const MemoryLanePage = lazy(() => import('./pages/MemoryLanePage'));
 const SeasonsPage = lazy(() => import('./pages/SeasonsPage'));
+const SnowyDaysPage = lazy(() => import('./pages/SnowyDaysPage'));
 const RewardsPage = lazy(() => import('./pages/RewardsPage'));
 const NotesPage = lazy(() => import('./pages/NotesPage'));
 const NotFound = lazy(() => import('./pages/NotFound'));
@@ -92,6 +95,7 @@ export default function App() {
         <ToastProvider>
           <ProgressProvider>
             <AudioProvider>
+              <MusicProvider>
               <Suspense
                 fallback={
                   <div className="min-h-[100svh] bg-[#FFF5E4]">
@@ -115,6 +119,7 @@ export default function App() {
                     <Route path="/kothamalli" element={<KothamalliPage />} />
                     <Route path="/memories" element={<MemoryLanePage />} />
                     <Route path="/seasons" element={<SeasonsPage />} />
+                    <Route path="/games/snowy-days" element={<SnowyDaysPage />} />
                     <Route path="/rewards" element={<RewardsPage />} />
                     <Route path="/notes" element={<NotesPage />} />
                     <Route path="*" element={<NotFound />} />
@@ -122,6 +127,9 @@ export default function App() {
                 </Routes>
               </Suspense>
               <FloatingKrishna />
+              <MiniPlayer />
+              <FullPlayer />
+              </MusicProvider>
             </AudioProvider>
           </ProgressProvider>
         </ToastProvider>

@@ -1,6 +1,6 @@
 import type { PersonalConfig } from '../../schema';
 
-/* Private content: village location copy, seasons, placeholders and coupons. */
+/* Private content: village location copy, seasons, soundtrack, scrapbook and coupons. */
 
 export const privateLocations: PersonalConfig['locations'] = {
   garden: {
@@ -21,7 +21,7 @@ export const privateLocations: PersonalConfig['locations'] = {
   },
   soundtrack: {
     title: 'Our Soundtrack',
-    description: 'A vinyl and cassette corner for the songs that sound like us. Our playlist is waiting for the real songs.',
+    description: 'A vinyl and cassette corner for the six songs that sound like us.',
   },
   kothamalli: {
     title: "Kothamalli's Corner",
@@ -33,11 +33,15 @@ export const privateLocations: PersonalConfig['locations'] = {
   },
   memories: {
     title: 'Our Memory Lane',
-    description: 'Polaroids, paper, tape and handwritten captions. A scrapbook waiting for our real photos and words.',
+    description: 'Polaroids, paper, tape and handwritten captions. Our story in ten little chapters.',
   },
   seasons: {
     title: 'The Four Seasons of Us',
     description: 'Spring, summer, autumn and winter. Pick the weather of our little world. Every season is ours.',
+  },
+  winter: {
+    title: 'Our Little Winter',
+    description: 'A moonlit winter garden under soft falling snow. Roll snowballs, build snowmen and spend a cozy little winter with me.',
   },
 };
 
@@ -64,42 +68,119 @@ export const privateSeasons: PersonalConfig['seasons'] = {
   },
 };
 
-const emptySong = { placeholder: true, link: '', audioUrl: '', artwork: '' };
-
+/* Our Soundtrack — the six real songs, in this exact order.
+   Audio files live in public/audio/ for local development and testing.
+   They are copyrighted recordings and stay out of Git and public deployments
+   unless distribution rights are confirmed. Replace `audioUrl` with an
+   authorized playback source for production. */
 export const privateSongs: PersonalConfig['songs'] = [
-  { ...emptySong, id: 'song-1', title: 'Add your first song here', artist: 'Artist name', note: 'Write a little note about why this song sounds like us...' },
-  { ...emptySong, id: 'song-2', title: 'Add your second song here', artist: 'Artist name', note: 'A line about when you listened to it together...' },
-  { ...emptySong, id: 'song-3', title: 'Add your third song here', artist: 'Artist name', note: 'A little memory for this one...' },
-  { ...emptySong, id: 'song-4', title: 'Add your fourth song here', artist: 'Artist name', note: 'Another song that feels like us...' },
-  { ...emptySong, id: 'song-5', title: 'Add your fifth song here', artist: 'Artist name', note: 'One more for our little soundtrack...' },
+  {
+    id: 'song-1',
+    title: 'Unna Nenachathum',
+    movie: 'Vendhu Thanindhathu Kaadu',
+    artist: 'A. R. Rahman, Shreya Ghoshal',
+    special: 'Our First Special Song',
+    note: 'Before all these memories, there was this song. The first song that felt like us.',
+    audioUrl: '/audio/unna-nenachathum.m4a',
+    link: '',
+    artwork: '',
+  },
+  {
+    id: 'song-2',
+    title: 'Pularadha',
+    movie: 'Dear Comrade',
+    artist: 'Sid Sriram, Aishwarya Ravichandran',
+    note: "Some songs make me wish time would slow down whenever I'm with you.",
+    audioUrl: '/audio/pularaadha.m4a',
+    link: '',
+    artwork: '',
+  },
+  {
+    id: 'song-3',
+    title: 'Naan Un Aruginilae',
+    movie: '24',
+    artist: 'A. R. Rahman',
+    note: 'Sometimes, all I want is to be beside you. Nothing more.',
+    audioUrl: '/audio/naan-un-aruginilae.m4a',
+    link: '',
+    artwork: '',
+  },
+  {
+    id: 'song-4',
+    title: 'Kurumugil',
+    movie: 'Sita Ramam',
+    artist: 'Vishal Chandrashekhar',
+    note: 'A little poetry, a little magic, a little bit of you.',
+    audioUrl: '/audio/kurumugil.m4a',
+    link: '',
+    artwork: '',
+  },
+  {
+    id: 'song-5',
+    title: 'Oh Oh — The First Love of Tamizh',
+    movie: 'Thanga Magan',
+    artist: 'Dhanush',
+    note: 'The butterflies, the shy smiles and all those little moments.',
+    audioUrl: '/audio/oh-oh.m4a',
+    link: '',
+    artwork: '',
+  },
+  {
+    id: 'song-6',
+    title: 'Kaathalai Solla Mudiyatha',
+    movie: 'Galatta Kalyanam',
+    artist: 'Yazin Nizar, Shashaa Tirupati',
+    note: "Sila feelings-ah words la solla mudiyathu... maybe that's why we have songs.",
+    audioUrl: '/audio/kaathalai-solla-mudiyatha.m4a',
+    link: '',
+    artwork: '',
+  },
 ];
 
-const memory = (
+const photo = (
+  id: string,
+  page: number,
+  caption = '',
+): PersonalConfig['memories'][number]['entries'][number] => ({
+  id,
+  photo: `/scrapbook/page-${String(page).padStart(2, '0')}.webp`,
+  caption,
+  art: 'heart',
+  placeholder: false,
+});
+
+const chapter = (
   id: string,
   title: string,
-  intro: string,
-  entries: [PersonalConfig['memories'][number]['entries'][number]['art'], PersonalConfig['memories'][number]['entries'][number]['art']],
+  caption: string,
+  pages: number[],
+  extra: Partial<PersonalConfig['memories'][number]> = {},
 ): PersonalConfig['memories'][number] => ({
   id,
   title,
-  intro,
-  entries: entries.map((art, index) => ({
-    id: `${id}-${index + 1}`,
-    photo: '',
-    caption: '',
-    art,
-    placeholder: true,
-  })),
+  intro: caption,
+  entries: pages.map((page, index) => photo(`${id}-${index + 1}`, page)),
+  ...extra,
 });
 
+/* Our Memory Lane — ten chapters extracted from the real photo album.
+   PDF page 20 is blank, so Chapter 7 shows pages 18, 19 and 21.
+   PDF page 10 is unassigned, and page 4 is reused in Chapter 8 on purpose. */
 export const privateMemories: PersonalConfig['memories'] = [
-  memory('early-days', 'Our early days', 'The first little pages of our story. Add real photos and captions here.', ['tangerine', 'flower']),
-  memory('songs', 'Songs we shared', 'For the songs we shared in the early days, and the ones we still listen to. Add a photo, a screenshot, or leave the page decorated.', ['headphones', 'heart']),
-  memory('cafe', 'Royal Café', 'Our Royal Café page: coffee, tea, samosas and our usual spot. Add real café photos later.', ['coffee', 'samosa']),
-  memory('movies', 'Movie dates', 'A page for movie dates, tickets and snacks. Add photos and handwritten captions.', ['ticket', 'heart']),
-  memory('steps', 'Our little steps', 'For our quiet moments on those little steps. Add a real photo when you are ready.', ['flower', 'letter']),
-  memory('random', 'Random happy moments', 'A pocket for random happy moments: the small, silly, ordinary ones. Add photos and captions.', ['butterfly', 'tangerine']),
-  memory('things-i-love', 'The things I love about you', 'Little notes for the things I love about you. Add your own words and photos here.', ['heart', 'flower']),
+  chapter('early-days', 'Our Early Days', "Back when we had no idea how much we'd mean to each other.", [1, 2]),
+  chapter('where-it-all-started', 'Where It All Started', 'The day a little kiss changed everything.', [3, 4, 5], {
+    meaning: 'Our first kiss day.',
+  }),
+  chapter('movies', 'Our Movie Dates', 'My favourite part of every movie was sitting beside you.', [6, 7]),
+  chapter('cafe', 'Us at Royal Café', 'Coffee, tea, samosas and my favourite human.', [8, 9]),
+  chapter('compliment-day', 'The Compliment Day', 'Enna ivlo azhaga rasichathu nee mattum tha. 🤍', [11, 12, 13]),
+  chapter('little-kisses', 'Little Kisses', 'In those little moments, the rest of the world disappeared.', [14, 15, 16, 17]),
+  chapter('signature-poses', 'Our Signature Poses', 'Same poses, different days, endless memories.', [18, 19, 21]),
+  chapter('me-when-blue', 'Me When It\'s Blue', 'In every shade of blue, you were my favourite colour.', [4, 22, 23, 24]),
+  chapter('ussss', 'Ussss 🤍', "Nothing extraordinary. Just us. And that's enough.", [25]),
+  chapter('radha-krishna', 'Radha & Krishna', 'Some connections are beyond what words can describe.', [26], {
+    finale: true,
+  }),
 ];
 
 export const privateCoupons: PersonalConfig['coupons'] = [

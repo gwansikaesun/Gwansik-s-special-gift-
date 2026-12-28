@@ -68,17 +68,6 @@ const QUALITY_BADGE: Record<OrderQuality, string> = {
   wrong: 'bg-[#F6DCD7] text-[#8F4438]',
 };
 
-function StepBadge({ number }: { number: number }) {
-  return (
-    <span
-      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-tangerine text-[11px] font-extrabold text-ink"
-      aria-hidden="true"
-    >
-      {number}
-    </span>
-  );
-}
-
 export default function RoyalCafe() {
   const { state, recordCafeOrder, recordCafeShift, discoverEgg } = useProgress();
   const { playSfx } = useAudio();
@@ -139,6 +128,7 @@ export default function RoyalCafe() {
       window.clearTimeout(pourTimerRef.current);
       pourTimerRef.current = null;
     }
+    setPrepared((prev) => (prev.pouring ? { ...prev, pouring: false } : prev));
   };
 
   const cancelAutoNext = () => {
@@ -181,6 +171,7 @@ export default function RoyalCafe() {
     setCupTaps([]);
     setBurstKey(0);
     setFeedback(null);
+    feedbackRef.current = null;
     setSummary(null);
     setTimeLeft(SHIFT_SECONDS);
     baselineOrdersRef.current = progressRef.current.stats.cafe.ordersServed;
@@ -209,6 +200,7 @@ export default function RoyalCafe() {
     setCupTaps([]);
     setBurstKey(0);
     setFeedback(null);
+    feedbackRef.current = null;
     setSummary(null);
     setTimeLeft(SHIFT_SECONDS);
     const zero = emptyShiftStats();
@@ -225,6 +217,7 @@ export default function RoyalCafe() {
     if (phaseRef.current !== 'playing' || !feedbackRef.current) return;
     cancelAutoNext();
     setFeedback(null);
+    feedbackRef.current = null;
     setBurstKey(0);
     playSfx('click');
     openNextOrder();
@@ -243,9 +236,7 @@ export default function RoyalCafe() {
     const bestResult = recordCafeShift({ lovePointsEarned: stats.lp, ordersServed: stats.orders });
     const messages = cafe.endMessages;
     const endMessage =
-      messages.length > 0
-        ? messages[Math.floor(Math.random() * messages.length)]
-        : 'Semma work, yen foodie madam. 🤍';
+      messages.length > 0 ? messages[Math.floor(Math.random() * messages.length)] : 'Semma work, yen foodie madam. 🤍';
     setSummary({
       mode: modeRef.current,
       orders: stats.orders,
@@ -258,6 +249,7 @@ export default function RoyalCafe() {
       endMessage,
     });
     setFeedback(null);
+    feedbackRef.current = null;
     playSfx(stats.orders > 0 ? 'success' : 'soft');
   };
   endShiftRef.current = endShift;
@@ -269,9 +261,17 @@ export default function RoyalCafe() {
     playSfx('soft');
   }, [playSfx]);
 
-  /* ───────────── Shift countdown: pauses during feedback, pouring and pop-ups ───────────── */
+  /* Shift countdown: pauses during feedback, pouring and pop-ups. */
   useEffect(() => {
-    if (phase !== 'playing' || mode !== 'timed' || paused || feedback !== null || usualSpotOpen || eggNote !== null || prepared.pouring) {
+    if (
+      phase !== 'playing' ||
+      mode !== 'timed' ||
+      paused ||
+      feedback !== null ||
+      usualSpotOpen ||
+      eggNote !== null ||
+      prepared.pouring
+    ) {
       return;
     }
     let last = performance.now();
@@ -290,7 +290,17 @@ export default function RoyalCafe() {
     }
   }, [phase, mode, timeLeft]);
 
-  /* ───────────── Keyboard: P pauses, Esc closes pop-ups or resumes ───────────── */
+  /* Lock page scrolling only during active gameplay. */
+  useEffect(() => {
+    if (phase !== 'playing') return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [phase]);
+
+  /* Keyboard: P pauses, Esc closes pop-ups or resumes. */
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target;
@@ -318,7 +328,7 @@ export default function RoyalCafe() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [playSfx, togglePause]);
 
-  /* ───────────── Pause when the tab is hidden ───────────── */
+  /* Pause when the tab is hidden. */
   useEffect(() => {
     const onVisibility = () => {
       if (
@@ -336,7 +346,7 @@ export default function RoyalCafe() {
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, []);
 
-  /* ───────────── Clean up timers on leave ───────────── */
+  /* Clean up timers on leave. */
   useEffect(
     () => () => {
       if (pourTimerRef.current !== null) window.clearTimeout(pourTimerRef.current);
@@ -345,7 +355,7 @@ export default function RoyalCafe() {
     [],
   );
 
-  /* ───────────── Café interactions ───────────── */
+  /* Café interactions */
   const openUsualSpot = () => {
     cancelAutoNext();
     usualSpotOpenRef.current = true;
@@ -415,7 +425,7 @@ export default function RoyalCafe() {
 
   const startPour = () => {
     if (!prepared.cup || !prepared.drink || prepared.poured || prepared.pouring || feedback) return;
-    clearPourTimer();
+    if (pourTimerRef.current !== null) window.clearTimeout(pourTimerRef.current);
     setPrepared((prev) => ({ ...prev, pouring: true }));
     playSfx('pour');
     pourTimerRef.current = window.setTimeout(() => {
@@ -501,26 +511,20 @@ export default function RoyalCafe() {
     else if (order.isKrishna) playSfx('heart');
     else playSfx('serve');
 
-    if (modeRef.current === 'timed') {
-      cancelAutoNext();
-      autoNextRef.current = window.setTimeout(() => {
-        autoNextRef.current = null;
-        if (
-          phaseRef.current === 'playing' &&
-          !pausedRef.current &&
-          feedbackRef.current &&
-          !usualSpotOpenRef.current
-        ) {
-          setFeedback(null);
-          feedbackRef.current = null;
-          setBurstKey(0);
-          openNextOrder();
-        }
-      }, AUTO_NEXT_MS);
-    }
+    // Both modes move on to the next customer automatically.
+    cancelAutoNext();
+    autoNextRef.current = window.setTimeout(() => {
+      autoNextRef.current = null;
+      if (phaseRef.current === 'playing' && !pausedRef.current && feedbackRef.current && !usualSpotOpenRef.current) {
+        setFeedback(null);
+        feedbackRef.current = null;
+        setBurstKey(0);
+        openNextOrder();
+      }
+    }, AUTO_NEXT_MS);
   };
 
-  /* ───────────── Derived display values ───────────── */
+  /* Derived display values */
   const isLocked = prepared.poured || prepared.pouring;
   const addInsAllowed = allowedAddIns(prepared.drink);
   const readyToServe = isPreparedReadyToServe(prepared);
@@ -530,7 +534,7 @@ export default function RoyalCafe() {
     prepared.drink ? `${DRINK_LABELS[prepared.drink]}${prepared.poured ? ' (poured)' : ''}` : '—'
   } · Add-ins: ${prepared.ingredients.length > 0 ? addInListText(prepared.ingredients) : 'none'} · Snacks: ${traySnacks}`;
 
-  let serveHelper = '';
+  let serveHelper = 'Everything is poured and ready. Serve it warm, with love. 🤍';
   if (!prepared.cup && !prepared.drink) serveHelper = 'Choose a cup and a drink to begin.';
   else if (!prepared.cup) serveHelper = 'Pick a cup for the drink.';
   else if (!prepared.drink) serveHelper = 'Choose coffee or tea.';
@@ -539,24 +543,18 @@ export default function RoyalCafe() {
   else if (!readyToServe) serveHelper = 'Your drink is almost ready.';
 
   const optionClass = (selected: boolean, disabled = false): string =>
-    `flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-2xl border-2 px-2.5 py-2 text-xs font-extrabold transition ${
+    `flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border-2 px-2 py-1.5 text-[11px] font-extrabold leading-tight transition ${
       selected
         ? 'border-tangerine bg-[#FFF0D4] text-ink shadow-soft'
         : 'border-brown/15 bg-[#FFFDF7] text-brown hover:border-tangerine/60'
     } ${disabled ? 'cursor-not-allowed opacity-45 hover:border-brown/15' : 'active:scale-95'}`;
 
   const addInChipClass = (selected: boolean, disabled: boolean): string =>
-    `flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border-2 px-2 py-1.5 text-xs font-extrabold transition ${
+    `flex min-h-[42px] items-center justify-center gap-1 rounded-xl border-2 px-1.5 py-1 text-[11px] font-extrabold leading-none transition ${
       selected
         ? 'border-tangerine bg-[#FFF0D4] text-ink shadow-soft'
         : 'border-brown/15 bg-[#FFFDF7] text-brown hover:border-tangerine/60'
     } ${disabled ? 'cursor-not-allowed opacity-40 hover:border-brown/15' : 'active:scale-95'}`;
-
-  const addInHint = !prepared.drink
-    ? 'Choose coffee or tea first.'
-    : prepared.drink === 'coffee'
-      ? 'Coffee can take milk and sugar. Cardamom and ginger are for tea.'
-      : 'Tea can take milk, sugar, cardamom and ginger.';
 
   const pourStatus = prepared.poured
     ? `${prepared.drink ? DRINK_LABELS[prepared.drink] : 'Drink'} is poured and warm.`
@@ -566,15 +564,16 @@ export default function RoyalCafe() {
         ? `Ready to pour your ${DRINK_LABELS[prepared.drink].toLowerCase()}.`
         : 'Pick a cup and a drink, then pour here.';
 
-  const orderTag = order?.isKrishna ? `your ${people.hisRole}, always at the usual spot` : order?.customer.tag ?? '';
+  const orderTag = order?.isKrishna ? `your ${people.hisRole}, at the usual spot` : order?.customer.tag ?? '';
   const satisfactionHearts = feedback ? Math.round(feedback.satisfaction / 20) : 0;
+  const playing = phase === 'playing';
 
   return (
     <div>
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start">
         {/* ───────────── Café frame ───────────── */}
         <div className="relative min-w-0 overflow-hidden rounded-[1.75rem] border-2 border-brown/20 bg-[#F9E7CD] shadow-lift">
-          {/* HUD bar */}
+          {/* Café header */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-brown/15 bg-[#FFF8EC] px-3 py-2.5 sm:px-4">
             <div className="flex items-center gap-2">
               <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-brown/15 bg-[#FCE3C0]" aria-hidden="true">
@@ -587,100 +586,60 @@ export default function RoyalCafe() {
                 </p>
               </div>
             </div>
-
-            {phase === 'playing' ? (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="inline-flex items-center gap-1 rounded-full border border-brown/15 bg-cream/95 px-2.5 py-1 text-xs font-extrabold text-ink shadow-soft">
-                  <Glyph name="letter" className="h-4 w-4" /> Orders {shift.orders}
-                </span>
-                <span className="inline-flex items-center gap-1 rounded-full border border-brown/15 bg-cream/95 px-2.5 py-1 text-xs font-extrabold text-brown shadow-soft">
-                  +{shift.lp} LP
-                </span>
-                {mode === 'timed' ? (
-                  <span
-                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-extrabold shadow-soft ${
-                      timeLeft <= 20
-                        ? 'border-[#C45B4A]/50 bg-[#FBE4DF] text-[#964538]'
-                        : 'border-brown/15 bg-cream/95 text-ink'
-                    }`}
-                    aria-label={`Time left: ${formatClock(Math.ceil(timeLeft))}`}
-                  >
-                    ⏱ {formatClock(Math.ceil(timeLeft))}
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-brown/15 bg-cream/95 px-2.5 py-1 text-xs font-extrabold text-brown shadow-soft">
-                    🌿 Relaxed
-                  </span>
-                )}
-                <button
-                  type="button"
-                  onClick={togglePause}
-                  disabled={feedback !== null || prepared.pouring}
-                  className="inline-flex h-10 min-w-[44px] items-center justify-center rounded-full border border-brown/15 bg-cream/95 px-3 text-sm font-extrabold text-brown shadow-soft transition hover:bg-cream active:scale-95 disabled:cursor-not-allowed disabled:opacity-45"
-                  aria-label={paused ? 'Resume shift' : 'Pause shift (P)'}
-                >
-                  {paused ? '▶' : '❚❚'}
-                </button>
-                <button
-                  type="button"
-                  onClick={endShift}
-                  disabled={prepared.pouring}
-                  className="inline-flex h-10 min-w-[44px] items-center justify-center rounded-full border border-brown/20 bg-cream/80 px-3 text-xs font-extrabold text-brown shadow-soft transition hover:bg-cream active:scale-95 disabled:cursor-not-allowed disabled:opacity-45"
-                >
-                  End shift
-                </button>
-              </div>
-            ) : (
-              <span className="inline-flex items-center gap-1 rounded-full border border-brown/15 bg-cream/95 px-2.5 py-1 text-xs font-extrabold text-brown shadow-soft">
-                <Glyph name="heart" className="h-4 w-4" /> {state.lovePoints} Love Points
-              </span>
-            )}
+            <span className="inline-flex items-center gap-1 rounded-full border border-brown/15 bg-cream/95 px-2.5 py-1 text-xs font-extrabold text-brown shadow-soft">
+              <Glyph name="heart" className="h-4 w-4" /> {state.lovePoints} Love Points
+            </span>
           </div>
 
-          <CafeScene
-            unlockedDecor={unlockedDecor}
-            cupTaps={cupTaps}
-            onTapCup={handleTapCup}
-            onTapSamosa={handleTapSamosa}
-            onTapUsualSpot={openUsualSpot}
-            usualSpotLabel={cafe.usualSpotLabel}
-          />
+          {/* Café scene + ready screen (only outside active gameplay) */}
+          {!playing && (
+            <>
+              <CafeScene
+                unlockedDecor={unlockedDecor}
+                cupTaps={cupTaps}
+                onTapCup={handleTapCup}
+                onTapSamosa={handleTapSamosa}
+                onTapUsualSpot={openUsualSpot}
+                usualSpotLabel={cafe.usualSpotLabel}
+              />
 
-          <ConfettiBurst burstKey={burstKey} className="z-20" />
-
-          {/* Little secret note (Easter eggs) */}
-          <AnimatePresence>
-            {eggNote && (
-              <motion.div
-                key="egg-note"
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-                exit={{ opacity: 0, height: 0 }}
-                transition={{ duration: 0.22 }}
-                className="overflow-hidden border-b border-tangerine/30 bg-[#FFF2DA]"
-              >
-                <div className="flex items-start gap-2 px-3 py-2.5 sm:px-4">
-                  <span className="mt-0.5 text-base" aria-hidden="true">✨</span>
-                  <p className="flex-1 font-hand text-xl leading-snug text-ink" role="status">
-                    {eggNote.text}
-                    {eggNote.isNew && (
-                      <span className="ml-2 align-middle font-sans text-[10px] font-extrabold uppercase tracking-wider text-burnt">
-                        +5 Love Points
-                      </span>
-                    )}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setEggNote(null)}
-                    className="btn-ghost min-h-[40px] shrink-0 px-2.5 py-1 text-xs"
-                    aria-label="Close little secret message"
+              {/* Little secret note (Easter eggs) */}
+              <AnimatePresence>
+                {eggNote && (
+                  <motion.div
+                    key="egg-note"
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    exit={{ opacity: 0, height: 0 }}
+                    transition={{ duration: 0.22 }}
+                    className="overflow-hidden border-b border-tangerine/30 bg-[#FFF2DA]"
                   >
-                    Close
-                  </button>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
+                    <div className="flex items-start gap-2 px-3 py-2.5 sm:px-4">
+                      <span className="mt-0.5 text-base" aria-hidden="true">
+                        ✨
+                      </span>
+                      <p className="flex-1 font-hand text-xl leading-snug text-ink" role="status">
+                        {eggNote.text}
+                        {eggNote.isNew && (
+                          <span className="ml-2 align-middle font-sans text-[10px] font-extrabold uppercase tracking-wider text-burnt">
+                            +5 Love Points
+                          </span>
+                        )}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setEggNote(null)}
+                        className="btn-ghost min-h-[40px] shrink-0 px-2.5 py-1 text-xs"
+                        aria-label="Close little secret message"
+                      >
+                        Close
+                      </button>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </>
+          )}
 
           <div className="bg-[#FFF8EC]">
             {/* ───────────── Ready to start ───────────── */}
@@ -727,15 +686,18 @@ export default function RoyalCafe() {
                     </button>
                   </div>
 
-                  <ol className="mt-3 grid grid-cols-2 gap-1.5 text-[11px] font-extrabold text-brown sm:grid-cols-3">
-                    {['Pick a cup', 'Choose coffee or tea', 'Add the add-ins', 'Pour the drink', 'Plate the snacks', 'Serve with love'].map(
-                      (step, index) => (
-                        <li key={step} className="flex items-center gap-1.5 rounded-xl border border-brown/10 bg-cream/60 px-2 py-1.5">
-                          <StepBadge number={index + 1} />
-                          <span className="text-ink">{step}</span>
-                        </li>
-                      ),
-                    )}
+                  <ol className="mt-3 grid grid-cols-3 gap-1.5 text-[11px] font-extrabold text-brown">
+                    {['Pick cup & drink', 'Add add-ins', 'Pour', 'Add snacks', 'Serve', 'Next customer'].map((step, index) => (
+                      <li key={step} className="flex items-center gap-1.5 rounded-xl border border-brown/10 bg-cream/60 px-2 py-1.5">
+                        <span
+                          className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-tangerine text-[11px] font-extrabold text-ink"
+                          aria-hidden="true"
+                        >
+                          {index + 1}
+                        </span>
+                        <span className="text-ink">{step}</span>
+                      </li>
+                    ))}
                   </ol>
 
                   <button type="button" onClick={() => startShift(mode)} className="btn-primary mt-3.5 w-full" autoFocus>
@@ -747,421 +709,13 @@ export default function RoyalCafe() {
                     </p>
                   )}
                   <p className="mt-2 text-[11px] font-semibold leading-relaxed text-brown/75">
-                    Our Royal Café is a cozy, fictional little corner inspired by our favourite place — not an exact
-                    reconstruction. A couple of little things in the café can be tapped.
+                    Everything you need for each order fits on one screen. A couple of little things in the café above can be tapped too.
                   </p>
                 </div>
               </div>
             )}
 
-            {/* ───────────── Playing: customer, ticket, stations or feedback ───────────── */}
-            {phase === 'playing' && order && (
-              <div className="p-3 sm:p-4">
-                <motion.section
-                  key={order.id}
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.25 }}
-                  className="paper-card rounded-[1.5rem] p-3 sm:p-4"
-                  aria-label="Current customer and order"
-                >
-                  <div className="flex items-start gap-2.5 sm:gap-3">
-                    <div
-                      className={`relative shrink-0 rounded-2xl border-2 p-1 ${
-                        order.isKrishna ? 'border-tangerine bg-[#FFF0D4]' : 'border-brown/15 bg-cream/70'
-                      }`}
-                    >
-                      <CafeAvatar
-                        kind={order.customer.avatar}
-                        mood={feedback ? feedback.mood : 'idle'}
-                        className="h-14 w-14 sm:h-16 sm:w-16"
-                      />
-                      {order.isKrishna && (
-                        <span className="absolute -right-2 -top-2 rounded-full bg-tangerine px-1.5 py-0.5 text-[9px] font-extrabold text-ink shadow-soft">
-                          {people.hisRole}
-                        </span>
-                      )}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                        <h3 className="font-display text-lg font-extrabold leading-tight">{order.customer.name}</h3>
-                        <span className="text-[11px] font-bold text-brown/80">{orderTag}</span>
-                      </div>
-                      <p
-                        className={`mt-1 rounded-2xl rounded-tl-sm border px-3 py-2 text-[13px] font-bold leading-snug text-ink sm:text-sm ${
-                          feedback
-                            ? feedback.quality === 'perfect'
-                              ? 'border-forest/25 bg-[#EEF3E7]'
-                              : 'border-brown/15 bg-cream/80'
-                            : 'border-brown/15 bg-cream/80'
-                        }`}
-                      >
-                        <span className="text-brown/60" aria-hidden="true">“</span>
-                        {feedback ? feedback.remark : order.line}
-                        <span className="text-brown/60" aria-hidden="true">”</span>
-                      </p>
-                      {feedback && order.isKrishna && (
-                        <div className="relative mt-2 flex items-center gap-2 overflow-hidden rounded-2xl border border-rose/50 bg-[#FBEAE8] px-3 py-2">
-                          <span className="relative flex h-8 w-8 shrink-0 items-center justify-center" aria-hidden="true">
-                            <Glyph name="heart" className="h-7 w-7" />
-                            {[0, 1, 2, 3].map((heart) => (
-                              <span
-                                key={heart}
-                                className="cafe-heart-pop pointer-events-none absolute left-1/2 top-0 text-sm"
-                                style={{ animationDelay: `${heart * 0.22}s`, marginLeft: `${(heart - 1.5) * 8}px` }}
-                              >
-                                💗
-                              </span>
-                            ))}
-                          </span>
-                          <p className="text-xs font-extrabold leading-snug text-ink">
-                            {people.hisName}&apos;s heart is doing a little happy dance. 🤍
-                          </p>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {!feedback && (
-                    <>
-                      {/* Order ticket */}
-                      <div className="mt-2.5 rounded-2xl border border-dashed border-brown/25 bg-[#FFFDF7] p-2.5">
-                        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
-                          <p className="text-[10px] font-extrabold uppercase tracking-wider text-burnt">
-                            Order slip · #{shift.orders + 1}
-                          </p>
-                          <span className="text-[10px] font-bold text-brown/65">Read it, make it, serve it warm</span>
-                        </div>
-                        <dl className="mt-1.5 grid grid-cols-2 gap-1.5 text-xs sm:grid-cols-4">
-                          {[
-                            { label: 'Cup', value: cupLabel(order.cup) },
-                            { label: 'Drink', value: DRINK_LABELS[order.drink] },
-                            { label: 'Add-ins', value: addInListText(order.ingredients) },
-                            { label: 'Snacks', value: snacksListText(order.snacks) },
-                          ].map((item) => (
-                            <div key={item.label} className="rounded-xl bg-cream/70 px-2.5 py-1.5">
-                              <dt className="text-[9px] font-extrabold uppercase tracking-wider text-brown/70">{item.label}</dt>
-                              <dd className="mt-0.5 font-extrabold leading-snug text-ink">{item.value}</dd>
-                            </div>
-                          ))}
-                        </dl>
-                      </div>
-
-                      {/* Prep stations */}
-                      <div className="mt-2.5 grid gap-2.5 sm:grid-cols-2">
-                        {/* Step 1 · Cup */}
-                        <div className="rounded-2xl border border-brown/15 bg-cream/70 p-3" role="group" aria-labelledby="cafe-step-cup">
-                          <h4 id="cafe-step-cup" className="flex items-center gap-1.5 font-display text-sm font-extrabold">
-                            <StepBadge number={1} /> Pick a cup
-                          </h4>
-                          <div className="mt-2 flex gap-2">
-                            {CUP_OPTIONS.map((option) => (
-                              <button
-                                key={option.id}
-                                type="button"
-                                aria-pressed={prepared.cup === option.id}
-                                disabled={isLocked}
-                                onClick={() => chooseCup(option.id)}
-                                className={optionClass(prepared.cup === option.id, isLocked)}
-                              >
-                                <CupArt cup={option.id} drink={null} className="h-9 w-9 shrink-0" />
-                                <span className="leading-tight">{option.label}</span>
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-
-                        {/* Step 2 · Drink */}
-                        <div className="rounded-2xl border border-brown/15 bg-cream/70 p-3" role="group" aria-labelledby="cafe-step-drink">
-                          <h4 id="cafe-step-drink" className="flex items-center gap-1.5 font-display text-sm font-extrabold">
-                            <StepBadge number={2} /> Coffee or tea?
-                          </h4>
-                          <div className="mt-2 flex gap-2">
-                            {(['coffee', 'tea'] as DrinkId[]).map((drink) => (
-                              <button
-                                key={drink}
-                                type="button"
-                                aria-pressed={prepared.drink === drink}
-                                disabled={isLocked}
-                                onClick={() => chooseDrink(drink)}
-                                className={optionClass(prepared.drink === drink, isLocked)}
-                              >
-                                <Glyph name={drink} className="h-8 w-8 shrink-0" />
-                                <span className="leading-tight">{DRINK_LABELS[drink]}</span>
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-
-                        {/* Step 3 · Add-ins */}
-                        <div className="rounded-2xl border border-brown/15 bg-cream/70 p-3 sm:col-span-2" role="group" aria-labelledby="cafe-step-addins">
-                          <h4 id="cafe-step-addins" className="flex items-center gap-1.5 font-display text-sm font-extrabold">
-                            <StepBadge number={3} /> Add-ins
-                            <span className="ml-1 text-[10px] font-bold normal-case tracking-normal text-brown/70">
-                              tap to add or remove
-                            </span>
-                          </h4>
-                          <div className="mt-2 grid grid-cols-2 gap-1.5 min-[390px]:grid-cols-4">
-                            {ADDIN_ORDER.map((addIn) => {
-                              const allowedHere = addInsAllowed.includes(addIn);
-                              const disabled = isLocked || !prepared.drink || !allowedHere;
-                              const selected = prepared.ingredients.includes(addIn);
-                              const hint = !prepared.drink
-                                ? 'Pick coffee or tea first.'
-                                : !allowedHere
-                                  ? `${ADDIN_LABELS[addIn]} is for tea.`
-                                  : isLocked
-                                    ? 'The drink is already made. Empty the cup to change it.'
-                                    : `Add or remove ${ADDIN_LABELS[addIn].toLowerCase()}`;
-                              return (
-                                <button
-                                  key={addIn}
-                                  type="button"
-                                  aria-pressed={selected}
-                                  disabled={disabled}
-                                  onClick={() => toggleAddIn(addIn)}
-                                  title={hint}
-                                  className={addInChipClass(selected, disabled)}
-                                >
-                                  <span aria-hidden="true">{ADDIN_EMOJI[addIn]}</span>
-                                  <span>{ADDIN_LABELS[addIn]}</span>
-                                  {selected && <span aria-hidden="true">✓</span>}
-                                </button>
-                              );
-                            })}
-                          </div>
-                          <p className="mt-1.5 text-[11px] font-bold leading-snug text-brown/80">{addInHint}</p>
-                        </div>
-
-                        {/* Step 4 · Pour */}
-                        <div className="rounded-2xl border border-brown/15 bg-cream/70 p-3" role="group" aria-labelledby="cafe-step-pour">
-                          <h4 id="cafe-step-pour" className="flex items-center gap-1.5 font-display text-sm font-extrabold">
-                            <StepBadge number={4} /> Pour the drink
-                          </h4>
-                          <div className="mt-2 flex items-center gap-3">
-                            <div className="relative flex h-[92px] w-[84px] shrink-0 items-end justify-center overflow-hidden rounded-2xl border border-brown/10 bg-gradient-to-b from-[#FFF7E8] to-[#F6E3C6]">
-                              {prepared.poured && prepared.drink && (
-                                <span className="pointer-events-none absolute inset-x-0 top-2 flex justify-center gap-1.5" aria-hidden="true">
-                                  {[0, 1, 2].map((steam) => (
-                                    <span
-                                      key={steam}
-                                      className="animate-steam h-5 w-1 rounded-full bg-white/80"
-                                      style={{ animationDelay: `${steam * 0.45}s` }}
-                                    />
-                                  ))}
-                                </span>
-                              )}
-                              {prepared.pouring && (
-                                <span
-                                  className="cafe-pour-stream pointer-events-none absolute left-1/2 top-1 h-8 w-1.5 -translate-x-1/2 rounded-full bg-gradient-to-b from-[#A9744C] to-[#6B4026]"
-                                  aria-hidden="true"
-                                />
-                              )}
-                              <CupArt
-                                cup={prepared.cup}
-                                drink={prepared.drink}
-                                filled={prepared.poured}
-                                className="relative mb-1 h-[70px] w-[66px]"
-                              />
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <p className="text-[11px] font-bold leading-snug text-brown/85" role="status" aria-live="polite">
-                                {pourStatus}
-                              </p>
-                              <button
-                                type="button"
-                                onClick={startPour}
-                                disabled={!canPour}
-                                className="btn-primary mt-2 min-h-[44px] w-full px-3 py-2 text-sm"
-                              >
-                                {prepared.poured
-                                  ? 'Poured ✓'
-                                  : prepared.pouring
-                                    ? 'Pouring...'
-                                    : prepared.drink
-                                      ? `Pour the ${DRINK_LABELS[prepared.drink].toLowerCase()}`
-                                      : 'Pour'}
-                              </button>
-                              {(prepared.cup || prepared.drink || prepared.poured) && (
-                                <button
-                                  type="button"
-                                  onClick={resetCup}
-                                  disabled={prepared.pouring}
-                                  className="btn-ghost mt-1 min-h-[36px] w-full px-2 py-1 text-[11px] underline decoration-brown/40 underline-offset-2 disabled:opacity-40"
-                                >
-                                  Empty cup &amp; start over
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Step 5 · Snacks */}
-                        <div className="rounded-2xl border border-brown/15 bg-cream/70 p-3" role="group" aria-labelledby="cafe-step-snacks">
-                          <h4 id="cafe-step-snacks" className="flex items-center gap-1.5 font-display text-sm font-extrabold">
-                            <StepBadge number={5} /> Snacks
-                            <span className="ml-1 text-[10px] font-bold normal-case tracking-normal text-brown/70">
-                              up to 3 of each
-                            </span>
-                          </h4>
-                          <div className="mt-2 space-y-2">
-                            {(
-                              [
-                                { kind: 'samosa' as const, label: 'Samosa', plural: 'samosas' },
-                                { kind: 'biscuit' as const, label: 'Biscuit', plural: 'biscuits' },
-                              ]
-                            ).map(({ kind, label, plural }) => {
-                              const count = prepared.snacks[kind];
-                              return (
-                                <div
-                                  key={kind}
-                                  className="flex items-center justify-between gap-2 rounded-2xl border border-brown/10 bg-[#FFFDF7] px-2.5 py-1.5"
-                                >
-                                  <span className="flex items-center gap-1.5 text-xs font-extrabold text-ink">
-                                    {kind === 'samosa' ? (
-                                      <Glyph name="samosa" className="h-8 w-8 shrink-0" />
-                                    ) : (
-                                      <BiscuitArt className="h-8 w-8 shrink-0" />
-                                    )}
-                                    {label}
-                                  </span>
-                                  <span className="flex items-center gap-1">
-                                    <button
-                                      type="button"
-                                      onClick={() => changeSnack(kind, -1)}
-                                      disabled={count <= 0}
-                                      className="inline-flex h-10 w-10 items-center justify-center rounded-full border-2 border-brown/20 bg-cream text-lg font-extrabold leading-none text-brown transition hover:border-tangerine active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
-                                      aria-label={`Remove one ${label.toLowerCase()}`}
-                                    >
-                                      −
-                                    </button>
-                                    <span
-                                      className="w-6 text-center text-sm font-extrabold text-ink"
-                                      aria-live="polite"
-                                      aria-label={`${count} ${count === 1 ? label.toLowerCase() : plural} selected`}
-                                    >
-                                      {count}
-                                    </span>
-                                    <button
-                                      type="button"
-                                      onClick={() => changeSnack(kind, 1)}
-                                      disabled={count >= 3}
-                                      className="inline-flex h-10 w-10 items-center justify-center rounded-full border-2 border-brown/20 bg-cream text-lg font-extrabold leading-none text-brown transition hover:border-tangerine active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
-                                      aria-label={`Add one ${label.toLowerCase()}`}
-                                    >
-                                      +
-                                    </button>
-                                  </span>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Tray + serve */}
-                      <div className="mt-2.5 flex flex-col gap-2.5 rounded-2xl border-2 border-tangerine/35 bg-[#FFF2DA] p-3 sm:flex-row sm:items-center sm:justify-between">
-                        <div className="min-w-0 text-xs font-bold text-brown">
-                          <p className="text-[10px] font-extrabold uppercase tracking-wider text-burnt">
-                            Step 6 · On {people.nicknames.pavii}&apos;s tray
-                          </p>
-                          <p className="mt-0.5 leading-snug text-ink">{traySummary}</p>
-                          <p className="mt-1 text-[11px] leading-snug text-brown/85" role="status" aria-live="polite">
-                            {readyToServe ? 'Everything is poured and ready. Serve it warm, with love. 🤍' : serveHelper}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={serveOrder}
-                          disabled={!readyToServe}
-                          className="btn-primary min-h-[48px] w-full shrink-0 px-5 py-2.5 text-sm sm:w-auto"
-                        >
-                          Serve this order 🤍
-                        </button>
-                      </div>
-                    </>
-                  )}
-
-                  {/* Feedback after serving */}
-                  {feedback && (
-                    <motion.div
-                      key={`${feedback.order.id}-feedback`}
-                      initial={{ opacity: 0, y: 10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.25 }}
-                      className="mt-2.5 rounded-2xl border border-brown/15 bg-[#FFF2DA]/80 p-3"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span
-                          className={`rounded-full px-3 py-1 text-xs font-extrabold ${QUALITY_BADGE[feedback.quality]}`}
-                        >
-                          {qualityLabel(feedback.quality)}
-                        </span>
-                        <span
-                          className="inline-flex items-center gap-0.5 text-sm"
-                          aria-label={`Customer satisfaction ${feedback.satisfaction} percent`}
-                        >
-                          {[0, 1, 2, 3, 4].map((heart) => (
-                            <span key={heart} className={heart < satisfactionHearts ? '' : 'opacity-25 grayscale'} aria-hidden="true">
-                              💛
-                            </span>
-                          ))}
-                          <span className="ml-1 text-[11px] font-extrabold text-brown">{feedback.satisfaction}%</span>
-                        </span>
-                      </div>
-
-                      <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] font-extrabold">
-                        <span className="chip border-tangerine/40 bg-cream/90">
-                          <Glyph name="heart" className="h-4 w-4" /> +{feedback.earned} Love Points
-                        </span>
-                        {feedback.order.isKrishna && (
-                          <span className="chip border-tangerine/50 bg-[#FFF0D4]">
-                            includes +{KRISHNA_BONUS} {people.hisName} bonus
-                          </span>
-                        )}
-                        {feedback.quality === 'perfect' && <span className="chip">exactly as ordered</span>}
-                      </div>
-
-                      {feedback.completedChallenges.length > 0 && (
-                        <div className="mt-2 rounded-2xl border border-tangerine/40 bg-[#FFF8EA] px-3 py-2">
-                          <p className="text-[10px] font-extrabold uppercase tracking-wider text-burnt">
-                            Daily challenge complete
-                          </p>
-                          <ul className="mt-1 space-y-0.5">
-                            {feedback.completedChallenges.map((challenge) => (
-                              <li key={challenge.id} className="flex items-center justify-between gap-2 text-xs font-extrabold text-ink">
-                                <span>
-                                  <span aria-hidden="true">{challenge.icon}</span> {challenge.label}
-                                </span>
-                                <span className="text-burnt">+{challenge.reward} LP</span>
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
-
-                      <div className="mt-3 flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={advanceToNextCustomer}
-                          className="btn-primary min-h-[46px] px-5 py-2 text-sm"
-                          autoFocus
-                        >
-                          Next customer
-                        </button>
-                        {mode === 'timed' && (
-                          <span className="text-[11px] font-bold leading-snug text-brown/80">
-                            The next customer will walk in shortly, or tap Next customer now.
-                          </span>
-                        )}
-                      </div>
-                    </motion.div>
-                  )}
-                </motion.section>
-              </div>
-            )}
-
-            {/* ───────────── Shift summary ───────────── */}
+            {/* ───────────── Shift summary (outside gameplay) ───────────── */}
             {phase === 'summary' && summary && (
               <div className="p-3 sm:p-4">
                 <motion.div
@@ -1203,7 +757,7 @@ export default function RoyalCafe() {
 
                   {summary.challenges.length > 0 && (
                     <p className="mt-2 text-[11px] font-extrabold text-brown">
-                      {summary.challenges.length} daily {summary.challenges.length === 1 ? 'challenge' : 'challenges'} completed this shift — keep an eye on today&apos;s list.
+                      {summary.challenges.length} daily {summary.challenges.length === 1 ? 'challenge' : 'challenges'} completed this shift.
                     </p>
                   )}
 
@@ -1224,77 +778,9 @@ export default function RoyalCafe() {
               </div>
             )}
           </div>
-
-          {/* Paused overlay */}
-          {paused && phase === 'playing' && (
-            <div
-              className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-[#2e2015]/50 p-4 backdrop-blur-[2px]"
-              role="dialog"
-              aria-modal="true"
-              aria-label="Shift paused"
-            >
-              <motion.div
-                initial={{ opacity: 0, y: 10, scale: 0.97 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                transition={{ duration: 0.22 }}
-                className="paper-card w-full max-w-xs rounded-[1.6rem] p-5 text-center shadow-lift"
-              >
-                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-cream" aria-hidden="true">
-                  <Glyph name="coffee" className="h-9 w-9" />
-                </div>
-                <h2 className="mt-2 font-display text-2xl font-extrabold">Taking a little break?</h2>
-                <p className="mt-1 text-sm font-semibold text-brown">
-                  No rush at all. The café can wait for you.
-                </p>
-                <div className="mt-4 flex flex-col gap-2">
-                  <button type="button" onClick={togglePause} className="btn-primary w-full" autoFocus>
-                    Resume shift
-                  </button>
-                  <button type="button" onClick={endShift} className="btn-secondary w-full">
-                    End shift &amp; see summary
-                  </button>
-                </div>
-              </motion.div>
-            </div>
-          )}
-
-          {/* Our Usual Spot */}
-          {usualSpotOpen && (
-            <div
-              className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-[#2e2015]/50 p-4 backdrop-blur-[2px]"
-              role="dialog"
-              aria-modal="true"
-              aria-label={cafe.usualSpotLabel}
-            >
-              <motion.div
-                initial={{ opacity: 0, y: 12, scale: 0.97 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                transition={{ duration: 0.25 }}
-                className="paper-card w-full max-w-sm rounded-[1.6rem] p-5 text-center shadow-lift sm:p-6"
-              >
-                <div className="mx-auto flex items-end justify-center" aria-hidden="true">
-                  <span className="relative inline-flex flex-col items-center">
-                    <span className="animate-steam mb-0.5 h-3 w-1 rounded-full bg-brown/25" />
-                    <CupArt cup="orange" drink="coffee" filled className="h-14 w-12" />
-                  </span>
-                  <span className="-ml-1.5 h-3 w-10 rounded-full bg-brown/15" />
-                  <span className="relative inline-flex -ml-1 flex-col items-center">
-                    <span className="animate-steam mb-0.5 h-3 w-1 rounded-full bg-brown/25" style={{ animationDelay: '0.6s' }} />
-                    <CupArt cup="cream" drink="tea" filled className="h-14 w-12" />
-                  </span>
-                </div>
-                <p className="mt-2 font-hand text-2xl leading-none text-burnt">{cafe.usualSpotLabel}</p>
-                <p className="mt-2 font-hand text-[1.55rem] leading-snug text-ink">{cafe.usualSpotMessage}</p>
-                <p className="mt-2 text-xs font-bold text-brown">Table for two, always saved. 🤍</p>
-                <button type="button" onClick={closeUsualSpot} className="btn-primary mt-4 w-full" autoFocus>
-                  Back to the café
-                </button>
-              </motion.div>
-            </div>
-          )}
         </div>
 
-        {/* ───────────── Sidebar: daily challenges and café makeover ───────────── */}
+        {/* ───────────── Sidebar: daily challenges, makeover and tips (outside gameplay) ───────────── */}
         <aside className="min-w-0 space-y-3" aria-label="Café side notes">
           <section className="paper-card rounded-[1.5rem] p-4" aria-labelledby="cafe-daily-title">
             <h2 id="cafe-daily-title" className="font-display text-lg font-extrabold">
@@ -1347,10 +833,13 @@ export default function RoyalCafe() {
             </p>
           </section>
 
-          <section className="paper-card rounded-[1.5rem] p-4" aria-labelledby="cafe-makeover-title">
-            <h2 id="cafe-makeover-title" className="font-display text-lg font-extrabold">
-              Café makeover
-            </h2>
+          <details className="paper-card rounded-[1.5rem] p-4" aria-labelledby="cafe-makeover-title">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-2">
+              <h2 id="cafe-makeover-title" className="font-display text-lg font-extrabold">
+                Café makeover
+              </h2>
+              <span className="text-xs font-extrabold text-burnt">{unlockedDecor.length}/{CAFE_DECOR.length} ✨</span>
+            </summary>
             <p className="mt-1 text-xs font-semibold leading-relaxed text-brown">
               Little touches that quietly appear in the café as your Love Points grow.
             </p>
@@ -1389,22 +878,493 @@ export default function RoyalCafe() {
             <p className="mt-2.5 text-[11px] font-semibold leading-snug text-brown/80">
               Love Points come from every order. Nothing here costs money.
             </p>
-          </section>
+          </details>
 
-          <section className="paper-card rounded-[1.5rem] p-4" aria-labelledby="cafe-tips-title">
-            <h2 id="cafe-tips-title" className="font-display text-lg font-extrabold">
-              How to make it just right
-            </h2>
+          <details className="paper-card rounded-[1.5rem] p-4" aria-labelledby="cafe-tips-title">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-2">
+              <h2 id="cafe-tips-title" className="font-display text-lg font-extrabold">
+                How to make it just right
+              </h2>
+              <span className="text-xs font-extrabold text-burnt">Tips</span>
+            </summary>
             <ul className="mt-2 space-y-1.5 text-xs font-bold leading-relaxed text-brown">
               <li><span className="text-ink">Perfect order:</span> exact cup, drink, add-ins and snacks — +20 LP (+10 {people.hisName} bonus).</li>
               <li><span className="text-ink">Almost right:</span> right drink, something small different — +10 LP.</li>
               <li><span className="text-ink">Wrong order:</span> different drink — +5 LP, and the customer still leaves kindly.</li>
               <li><span className="text-ink">P</span> pauses the shift. <span className="text-ink">Esc</span> closes a pop-up or resumes.</li>
-              <li>New recipes slowly add more add-ins and snacks as more orders are served.</li>
+              <li>Coffee takes milk and sugar. Tea can also take cardamom and ginger.</li>
             </ul>
-          </section>
+          </details>
         </aside>
       </div>
+
+      {/* ───────────── Active gameplay: fixed, single-screen café stage ───────────── */}
+      {playing && order && (
+        <div
+          className="fixed inset-0 z-[80] flex flex-col bg-[#F9E7CD]"
+          role="region"
+          aria-label="Royal Café gameplay"
+        >
+          {/* Compact HUD */}
+          <div className="safe-top flex shrink-0 items-center justify-between gap-1.5 border-b border-brown/15 bg-[#FFF8EC] px-2 pb-2">
+            <button
+              type="button"
+              onClick={goReady}
+              className="inline-flex h-10 min-w-[44px] items-center justify-center gap-1 rounded-full border border-brown/15 bg-cream/95 px-2.5 text-xs font-extrabold text-brown shadow-soft transition active:scale-95"
+              aria-label="Exit shift and return to the café"
+            >
+              ← <span className="hidden min-[380px]:inline">Exit</span>
+            </button>
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 rounded-full border border-brown/15 bg-cream/95 px-2.5 py-1 text-[11px] font-extrabold text-ink shadow-soft whitespace-nowrap">
+                Orders {shift.orders}
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-full border border-brown/15 bg-cream/95 px-2.5 py-1 text-[11px] font-extrabold text-brown shadow-soft whitespace-nowrap">
+                +{shift.lp} LP
+              </span>
+              {mode === 'timed' ? (
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-extrabold shadow-soft whitespace-nowrap ${
+                    timeLeft <= 20
+                      ? 'border-[#C45B4A]/50 bg-[#FBE4DF] text-[#964538]'
+                      : 'border-brown/15 bg-cream/95 text-ink'
+                  }`}
+                  aria-label={`Time left: ${formatClock(Math.ceil(timeLeft))}`}
+                >
+                  ⏱ {formatClock(Math.ceil(timeLeft))}
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 rounded-full border border-brown/15 bg-cream/95 px-2.5 py-1 text-[11px] font-extrabold text-brown shadow-soft whitespace-nowrap">
+                  🌿 Relaxed
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={togglePause}
+              disabled={feedback !== null || prepared.pouring}
+              className="inline-flex h-10 min-w-[44px] items-center justify-center rounded-full border border-brown/15 bg-cream/95 px-2.5 text-sm font-extrabold text-brown shadow-soft transition hover:bg-cream active:scale-95 disabled:cursor-not-allowed disabled:opacity-45"
+              aria-label={paused ? 'Resume shift' : 'Pause shift (P)'}
+            >
+              {paused ? '▶' : '❚❚'}
+            </button>
+          </div>
+
+          <ConfettiBurst burstKey={burstKey} className="z-30" />
+
+          {/* Single-screen play area */}
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-1.5 overflow-y-auto overscroll-contain p-2 sm:gap-2 sm:p-3">
+              {/* Current customer + spoken order (always visible) */}
+              <motion.section
+                key={order.id}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.2 }}
+                className="paper-card flex shrink-0 items-start gap-2 rounded-2xl p-2 sm:gap-2.5"
+                aria-label="Current customer and order"
+              >
+                <div
+                  className={`relative shrink-0 rounded-xl border-2 p-0.5 ${
+                    order.isKrishna ? 'border-tangerine bg-[#FFF0D4]' : 'border-brown/15 bg-cream/70'
+                  }`}
+                >
+                  <CafeAvatar
+                    kind={order.customer.avatar}
+                    mood={feedback ? feedback.mood : 'idle'}
+                    className="h-11 w-11 sm:h-12 sm:w-12"
+                  />
+                  {order.isKrishna && (
+                    <span className="absolute -right-2 -top-2 rounded-full bg-tangerine px-1.5 py-0.5 text-[8px] font-extrabold text-ink shadow-soft">
+                      {people.hisRole}
+                    </span>
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-baseline gap-x-2">
+                    <h3 className="font-display text-[15px] font-extrabold leading-tight">{order.customer.name}</h3>
+                    <span className="text-[10px] font-bold leading-tight text-brown/80">{orderTag}</span>
+                  </div>
+                  <p
+                    className={`mt-1 rounded-xl rounded-tl-sm border px-2.5 py-1.5 text-[12px] font-bold leading-snug text-ink sm:text-[13px] ${
+                      feedback && feedback.quality === 'perfect' ? 'border-forest/25 bg-[#EEF3E7]' : 'border-brown/15 bg-cream/80'
+                    }`}
+                  >
+                    <span className="text-brown/60" aria-hidden="true">“</span>
+                    {feedback ? feedback.remark : order.line}
+                    <span className="text-brown/60" aria-hidden="true">”</span>
+                  </p>
+                </div>
+              </motion.section>
+
+              {!feedback && (
+                <>
+                  {/* Order slip — stays visible during all preparation */}
+                  <div className="shrink-0 rounded-2xl border border-dashed border-brown/25 bg-[#FFFDF7] px-2 py-1.5" aria-label="Order slip">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-[9px] font-extrabold uppercase tracking-wider text-burnt">Order slip · #{shift.orders + 1}</p>
+                      <p className="truncate text-[10px] font-bold text-brown/65" role="status" aria-live="polite">
+                        {serveHelper}
+                      </p>
+                    </div>
+                    <dl className="mt-1 grid grid-cols-4 gap-1.5">
+                      {[
+                        { label: 'Cup', value: cupLabel(order.cup) },
+                        { label: 'Drink', value: DRINK_LABELS[order.drink] },
+                        { label: 'Add-ins', value: addInListText(order.ingredients) },
+                        { label: 'Snacks', value: snacksListText(order.snacks) },
+                      ].map((item) => (
+                        <div key={item.label} className="min-w-0 rounded-lg bg-cream/80 px-1.5 py-1">
+                          <dt className="text-[8px] font-extrabold uppercase tracking-wider text-brown/70">{item.label}</dt>
+                          <dd className="text-[11px] font-extrabold leading-tight text-ink">{item.value}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </div>
+
+                  {/* Cup & drink selection + drink preview */}
+                  <div className="flex shrink-0 items-stretch gap-2">
+                    <div
+                      className="relative flex w-[86px] shrink-0 items-end justify-center overflow-hidden rounded-2xl border border-brown/15 bg-gradient-to-b from-[#FFF7E8] to-[#F4DFC0] px-1 pb-1"
+                      aria-label={`Drink preview: ${pourStatus}`}
+                    >
+                      {prepared.poured && prepared.drink && (
+                        <span className="pointer-events-none absolute inset-x-0 top-1 flex justify-center gap-1.5" aria-hidden="true">
+                          {[0, 1, 2].map((steam) => (
+                            <span
+                              key={steam}
+                              className="animate-steam h-4 w-1 rounded-full bg-white/85"
+                              style={{ animationDelay: `${steam * 0.45}s` }}
+                            />
+                          ))}
+                        </span>
+                      )}
+                      {prepared.pouring && (
+                        <span
+                          className="cafe-pour-stream pointer-events-none absolute left-1/2 top-0 h-6 w-1.5 -translate-x-1/2 rounded-full bg-gradient-to-b from-[#A9744C] to-[#6B4026]"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <CupArt cup={prepared.cup} drink={prepared.drink} filled={prepared.poured} className="relative h-[62px] w-[58px]" />
+                    </div>
+
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex gap-1.5" role="group" aria-label="Pick a cup">
+                        {CUP_OPTIONS.map((option) => (
+                          <button
+                            key={option.id}
+                            type="button"
+                            aria-pressed={prepared.cup === option.id}
+                            aria-label={`Cup: ${option.label}`}
+                            disabled={isLocked}
+                            onClick={() => chooseCup(option.id)}
+                            className={optionClass(prepared.cup === option.id, isLocked)}
+                          >
+                            <CupArt cup={option.id} drink={null} className="h-7 w-7 shrink-0" />
+                            <span>{option.label.replace(' cup', '')}</span>
+                          </button>
+                        ))}
+                      </div>
+                      <div className="flex gap-1.5" role="group" aria-label="Choose coffee or tea">
+                        {(['coffee', 'tea'] as DrinkId[]).map((drink) => (
+                          <button
+                            key={drink}
+                            type="button"
+                            aria-pressed={prepared.drink === drink}
+                            disabled={isLocked}
+                            onClick={() => chooseDrink(drink)}
+                            className={optionClass(prepared.drink === drink, isLocked)}
+                          >
+                            <Glyph name={drink} className="h-6 w-6 shrink-0" />
+                            <span>{DRINK_LABELS[drink]}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Add-ins tray */}
+                  <div className="shrink-0 rounded-2xl border border-brown/15 bg-cream/70 p-1.5" role="group" aria-label="Add-ins">
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {ADDIN_ORDER.map((addIn) => {
+                        const allowedHere = addInsAllowed.includes(addIn);
+                        const disabled = isLocked || !prepared.drink || !allowedHere;
+                        const selected = prepared.ingredients.includes(addIn);
+                        const hint = !prepared.drink
+                          ? 'Pick coffee or tea first.'
+                          : !allowedHere
+                            ? `${ADDIN_LABELS[addIn]} is for tea.`
+                            : isLocked
+                              ? 'The drink is already made. Empty the cup to change it.'
+                              : `Add or remove ${ADDIN_LABELS[addIn].toLowerCase()}`;
+                        return (
+                          <button
+                            key={addIn}
+                            type="button"
+                            aria-pressed={selected}
+                            disabled={disabled}
+                            onClick={() => toggleAddIn(addIn)}
+                            title={hint}
+                            className={addInChipClass(selected, disabled)}
+                          >
+                            <span aria-hidden="true">{ADDIN_EMOJI[addIn]}</span>
+                            <span>{ADDIN_LABELS[addIn]}</span>
+                            {selected && <span aria-hidden="true">✓</span>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Snacks and pour */}
+                  <div className="flex shrink-0 items-stretch gap-2">
+                    <div className="flex min-w-0 flex-1 flex-col justify-center gap-1.5 rounded-2xl border border-brown/15 bg-cream/70 p-1.5" role="group" aria-label="Snacks">
+                      {(
+                        [
+                          { kind: 'samosa' as const, label: 'Samosa', plural: 'samosas' },
+                          { kind: 'biscuit' as const, label: 'Biscuit', plural: 'biscuits' },
+                        ]
+                      ).map(({ kind, label, plural }) => {
+                        const count = prepared.snacks[kind];
+                        return (
+                          <div key={kind} className="flex items-center justify-between gap-1 rounded-xl border border-brown/10 bg-[#FFFDF7] px-1.5 py-0.5">
+                            <span className="flex items-center gap-1 text-[11px] font-extrabold text-ink">
+                              {kind === 'samosa' ? (
+                                <Glyph name="samosa" className="h-7 w-7 shrink-0" />
+                              ) : (
+                                <BiscuitArt className="h-7 w-7 shrink-0" />
+                              )}
+                              {label}
+                            </span>
+                            <span className="flex items-center gap-0.5">
+                              <button
+                                type="button"
+                                onClick={() => changeSnack(kind, -1)}
+                                disabled={count <= 0}
+                                className="inline-flex h-10 w-10 items-center justify-center rounded-full border-2 border-brown/20 bg-cream text-lg font-extrabold leading-none text-brown transition hover:border-tangerine active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
+                                aria-label={`Remove one ${label.toLowerCase()}`}
+                              >
+                                −
+                              </button>
+                              <span
+                                className="w-5 text-center text-sm font-extrabold text-ink"
+                                aria-live="polite"
+                                aria-label={`${count} ${count === 1 ? label.toLowerCase() : plural} selected`}
+                              >
+                                {count}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => changeSnack(kind, 1)}
+                                disabled={count >= 3}
+                                className="inline-flex h-10 w-10 items-center justify-center rounded-full border-2 border-brown/20 bg-cream text-lg font-extrabold leading-none text-brown transition hover:border-tangerine active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
+                                aria-label={`Add one ${label.toLowerCase()}`}
+                              >
+                                +
+                              </button>
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex w-[38%] max-w-[168px] shrink-0 flex-col justify-center gap-1.5 rounded-2xl border border-brown/15 bg-cream/70 p-1.5">
+                      <button
+                        type="button"
+                        onClick={startPour}
+                        disabled={!canPour}
+                        className="btn-primary min-h-[44px] w-full px-2 py-2 text-xs"
+                      >
+                        {prepared.poured
+                          ? 'Poured ✓'
+                          : prepared.pouring
+                            ? 'Pouring...'
+                            : prepared.drink
+                              ? `Pour the ${DRINK_LABELS[prepared.drink].toLowerCase()}`
+                              : 'Pour'}
+                      </button>
+                      {(prepared.cup || prepared.drink || prepared.poured) && (
+                        <button
+                          type="button"
+                          onClick={resetCup}
+                          disabled={prepared.pouring}
+                          className="btn-ghost min-h-[36px] w-full px-1 py-1 text-[11px] underline decoration-brown/40 underline-offset-2 disabled:opacity-40"
+                        >
+                          Empty cup &amp; start over
+                        </button>
+                      )}
+                      {!prepared.cup && !prepared.drink && (
+                        <p className="text-center text-[10px] font-bold leading-snug text-brown/75">1. Cup · 2. Drink · 3. Pour</p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Order preview and serve button */}
+                  <div className="flex shrink-0 flex-col gap-1.5 rounded-2xl border-2 border-tangerine/35 bg-[#FFF2DA] px-2.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+                    <div className="min-w-0 text-[11px] font-bold leading-snug text-brown">
+                      <p className="text-[9px] font-extrabold uppercase tracking-wider text-burnt">
+                        Step 6 · On {people.nicknames.pavii}&apos;s tray
+                      </p>
+                      <p className="mt-0.5 text-ink">{traySummary}</p>
+                      <p className="mt-0.5 text-[10px] text-brown/85" role="status" aria-live="polite">
+                        {readyToServe ? 'Everything is poured and ready. Serve it warm, with love. 🤍' : serveHelper}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={serveOrder}
+                      disabled={!readyToServe}
+                      className="btn-primary min-h-[48px] w-full shrink-0 px-5 py-2.5 text-sm sm:w-auto"
+                    >
+                      Serve this order 🤍
+                    </button>
+                  </div>
+                </>
+              )}
+
+              {/* Feedback after serving */}
+              {feedback && (
+                <motion.div
+                  key={`${feedback.order.id}-feedback`}
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.22 }}
+                  className="paper-card shrink-0 rounded-2xl p-3"
+                  role="status"
+                  aria-live="polite"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className={`rounded-full px-3 py-1 text-xs font-extrabold ${QUALITY_BADGE[feedback.quality]}`}>
+                      {qualityLabel(feedback.quality)}
+                    </span>
+                    <span
+                      className="inline-flex items-center gap-0.5 text-sm"
+                      aria-label={`Customer satisfaction ${feedback.satisfaction} percent`}
+                    >
+                      {[0, 1, 2, 3, 4].map((heart) => (
+                        <span key={heart} className={heart < satisfactionHearts ? '' : 'opacity-25 grayscale'} aria-hidden="true">
+                          💛
+                        </span>
+                      ))}
+                      <span className="ml-1 text-[11px] font-extrabold text-brown">{feedback.satisfaction}%</span>
+                    </span>
+                  </div>
+
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] font-extrabold">
+                    <span className="chip border-tangerine/40 bg-cream/90">
+                      <Glyph name="heart" className="h-4 w-4" /> +{feedback.earned} Love Points
+                    </span>
+                    {feedback.order.isKrishna && (
+                      <span className="chip border-tangerine/50 bg-[#FFF0D4]">
+                        includes +{KRISHNA_BONUS} {people.hisName} bonus
+                      </span>
+                    )}
+                    {feedback.quality === 'perfect' && <span className="chip">exactly as ordered</span>}
+                  </div>
+
+                  {feedback.order.isKrishna && (
+                    <p className="mt-2 rounded-xl border border-rose/40 bg-[#FBEAE8] px-2.5 py-1.5 text-xs font-extrabold leading-snug text-ink">
+                      {people.hisName}&apos;s heart is doing a little happy dance. 🤍
+                    </p>
+                  )}
+
+                  {feedback.completedChallenges.length > 0 && (
+                    <div className="mt-2 rounded-2xl border border-tangerine/40 bg-[#FFF8EA] px-3 py-2">
+                      <p className="text-[10px] font-extrabold uppercase tracking-wider text-burnt">Daily challenge complete</p>
+                      <ul className="mt-1 space-y-0.5">
+                        {feedback.completedChallenges.map((challenge) => (
+                          <li key={challenge.id} className="flex items-center justify-between gap-2 text-xs font-extrabold text-ink">
+                            <span>
+                              <span aria-hidden="true">{challenge.icon}</span> {challenge.label}
+                            </span>
+                            <span className="text-burnt">+{challenge.reward} LP</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                    <button type="button" onClick={advanceToNextCustomer} className="btn-primary min-h-[44px] px-4 py-2 text-sm" autoFocus>
+                      Next customer →
+                    </button>
+                    <span className="text-[11px] font-bold text-brown/80">The next customer walks in on their own in a moment.</span>
+                  </div>
+                </motion.div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Paused overlay */}
+      {paused && playing && (
+        <div
+          className="fixed inset-0 z-[90] flex items-center justify-center overflow-y-auto bg-[#2e2015]/55 p-4 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Shift paused"
+        >
+          <motion.div
+            initial={{ opacity: 0, y: 10, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ duration: 0.22 }}
+            className="paper-card w-full max-w-xs rounded-[1.6rem] p-5 text-center shadow-lift"
+          >
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-cream" aria-hidden="true">
+              <Glyph name="coffee" className="h-9 w-9" />
+            </div>
+            <h2 className="mt-2 font-display text-2xl font-extrabold">Taking a little break?</h2>
+            <p className="mt-1 text-sm font-semibold text-brown">No rush at all. The café can wait for you.</p>
+            <div className="mt-4 flex flex-col gap-2">
+              <button type="button" onClick={togglePause} className="btn-primary w-full" autoFocus>
+                Resume shift
+              </button>
+              <button type="button" onClick={endShift} className="btn-secondary w-full">
+                End shift &amp; see summary
+              </button>
+              <button type="button" onClick={goReady} className="btn-ghost w-full">
+                Exit to the café
+              </button>
+            </div>
+          </motion.div>
+        </div>
+      )}
+
+      {/* Our Usual Spot */}
+      {usualSpotOpen && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-[#2e2015]/50 p-4 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+          aria-label={cafe.usualSpotLabel}
+        >
+          <motion.div
+            initial={{ opacity: 0, y: 12, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ duration: 0.25 }}
+            className="paper-card w-full max-w-sm rounded-[1.6rem] p-5 text-center shadow-lift sm:p-6"
+          >
+            <div className="mx-auto flex items-end justify-center" aria-hidden="true">
+              <span className="relative inline-flex flex-col items-center">
+                <span className="animate-steam mb-0.5 h-3 w-1 rounded-full bg-brown/25" />
+                <CupArt cup="orange" drink="coffee" filled className="h-14 w-12" />
+              </span>
+              <span className="-ml-1.5 h-3 w-10 rounded-full bg-brown/15" />
+              <span className="relative -ml-1 inline-flex flex-col items-center">
+                <span className="animate-steam mb-0.5 h-3 w-1 rounded-full bg-brown/25" style={{ animationDelay: '0.6s' }} />
+                <CupArt cup="cream" drink="tea" filled className="h-14 w-12" />
+              </span>
+            </div>
+            <p className="mt-2 font-hand text-2xl leading-none text-burnt">{cafe.usualSpotLabel}</p>
+            <p className="mt-2 font-hand text-[1.55rem] leading-snug text-ink">{cafe.usualSpotMessage}</p>
+            <p className="mt-2 text-xs font-bold text-brown">Table for two, always saved. 🤍</p>
+            <button type="button" onClick={closeUsualSpot} className="btn-primary mt-4 w-full" autoFocus>
+              Back to the café
+            </button>
+          </motion.div>
+        </div>
+      )}
     </div>
   );
 }

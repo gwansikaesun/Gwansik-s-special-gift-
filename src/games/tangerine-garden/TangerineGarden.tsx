@@ -441,11 +441,28 @@ export default function TangerineGarden() {
 
   const start = () => controlsRef.current?.start();
   const togglePause = () => controlsRef.current?.togglePause();
+  const active = phase !== 'ready';
+
+  /* Lock page scrolling only while a round is active. */
+  useEffect(() => {
+    if (!active) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [active]);
 
   return (
     <div>
-      <div className="game-shell">
-        <div className="relative h-[clamp(350px,60dvh,620px)] w-full sm:h-[clamp(460px,64dvh,640px)]">
+      <div className={active ? 'fixed inset-0 z-[80] flex flex-col bg-[#2e2015]' : 'game-shell'}>
+        <div
+          className={
+            active
+              ? 'relative min-h-0 w-full flex-1 overflow-hidden'
+              : 'relative h-[clamp(350px,60dvh,620px)] w-full sm:h-[clamp(460px,64dvh,640px)]'
+          }
+        >
           <canvas
             ref={canvasRef}
             className="block h-full w-full touch-none select-none"
@@ -465,6 +482,15 @@ export default function TangerineGarden() {
           <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-col gap-1.5 p-2.5 sm:p-3.5">
             <div className="flex items-start justify-between gap-2">
               <div className="flex flex-wrap items-center gap-1.5">
+                {phase === 'running' && (
+                  <Link
+                    to="/village"
+                    className="pointer-events-auto inline-flex h-10 min-w-[44px] items-center justify-center rounded-full border border-brown/15 bg-cream/95 px-2.5 text-xs font-extrabold text-brown shadow-soft transition active:scale-95"
+                    aria-label="Exit game and return to the village"
+                  >
+                    ← <span className="hidden min-[380px]:inline">Exit</span>
+                  </Link>
+                )}
                 <span className="inline-flex items-center gap-1 rounded-full border border-brown/15 bg-cream/95 px-3 py-1.5 text-sm font-extrabold text-ink shadow-soft">
                   <span aria-hidden="true">🍊</span> {hud.score}
                 </span>
@@ -588,6 +614,9 @@ export default function TangerineGarden() {
                   <button type="button" onClick={start} className="btn-secondary w-full">
                     Restart round
                   </button>
+                  <Link to="/village" className="btn-ghost w-full">
+                    Exit to the village
+                  </Link>
                 </div>
               </div>
             </div>

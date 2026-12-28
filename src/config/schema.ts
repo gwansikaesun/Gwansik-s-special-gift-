@@ -79,6 +79,10 @@ export interface SongConfig {
   id: string;
   title: string;
   artist: string;
+  /** Film the song is from, shown as the track's movie. */
+  movie?: string;
+  /** Optional special designation, e.g. "Our First Special Song". */
+  special?: string;
   note: string;
   /** Optional external link (Spotify / YouTube). Opened only when tapped. */
   link?: string;
@@ -119,7 +123,12 @@ export interface MemoryEntry {
 export interface MemoryCategoryConfig {
   id: string;
   title: string;
+  /** Handwritten chapter caption. */
   intro: string;
+  /** Optional short meaning line, e.g. "Our first kiss day." */
+  meaning?: string;
+  /** True for the dedicated closing chapter. */
+  finale?: boolean;
   entries: MemoryEntry[];
 }
 

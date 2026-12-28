@@ -5,6 +5,8 @@ import { personalConfig } from '../config/personal';
 import { loadingMessages } from '../config/messages';
 import { useProgress } from '../context/ProgressContext';
 import { useAudio } from '../context/AudioContext';
+import { useMusic } from '../context/MusicContext';
+import { songs } from '../config/songs';
 import { OpeningLandscape } from '../components/illustrations/OpeningLandscape';
 import { Glyph } from '../components/illustrations/Glyphs';
 
@@ -24,7 +26,10 @@ export default function Opening() {
   const replay = searchParams.get('replay') === '1';
   const { state, markIntroComplete } = useProgress();
   const { playSfx } = useAudio();
+  const music = useMusic();
   const intro = personalConfig.intro;
+  const firstSong = songs[0] ?? null;
+  const firstSongActive = music.currentIndex === 0;
 
   const [step, setStep] = useState<IntroStep>('line1');
   const [revealed, setRevealed] = useState(false);
@@ -240,16 +245,33 @@ export default function Opening() {
                 <p className="mt-1 text-sm font-bold text-cream/80">{intro.madeByLine}</p>
               </motion.div>
 
-              <motion.button
-                type="button"
-                onClick={handleEnter}
+              <motion.div
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 1.05, duration: 0.5 }}
-                className="btn-primary mt-6 min-h-[56px] px-8 text-lg shadow-glow"
+                className="mt-6 flex flex-col items-center gap-2.5 sm:flex-row"
               >
-                {intro.enterLabel}
-              </motion.button>
+                <button type="button" onClick={handleEnter} className="btn-primary min-h-[56px] px-8 text-lg shadow-glow">
+                  {intro.enterLabel}
+                </button>
+                {firstSong && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playSfx('click');
+                      music.playTrack(0);
+                    }}
+                    className="inline-flex min-h-[48px] items-center gap-2 rounded-full border-2 border-cream/40 bg-[#1f2c3a]/55 px-5 py-2.5 text-sm font-extrabold text-cream shadow-soft backdrop-blur-sm transition hover:border-cream/70 hover:bg-[#1f2c3a]/75 active:scale-[0.98]"
+                    aria-label={`${firstSongActive && music.isPlaying ? 'Pause' : 'Play'} ${firstSong.title}${firstSong.special ? `, ${firstSong.special}` : ''}`}
+                  >
+                    <span aria-hidden="true">{firstSongActive && music.isPlaying ? '❚❚' : '♪'}</span>
+                    {firstSongActive && music.isPlaying ? 'Pause our first song' : `Play our first song${firstSong.special ? ' ♪' : ''}`}
+                  </button>
+                )}
+              </motion.div>
+              {firstSong && (
+                <p className="mt-2 text-[11px] font-bold text-cream/70">Optional: {firstSong.special ?? 'our first song'} — {firstSong.title}</p>
+              )}
             </motion.div>
           )}
         </AnimatePresence>

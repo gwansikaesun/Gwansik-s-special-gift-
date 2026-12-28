@@ -273,7 +273,7 @@ export default function Village() {
                 </span>
                 <div className="min-w-0">
                   <p className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-burnt">
-                    Place {String(selected.order).padStart(2, '0')} of 09
+                    Place {String(selected.order).padStart(2, '0')} of {String(villageLocations.length).padStart(2, '0')}
                   </p>
                   <h2 className="mt-0.5 font-display text-2xl font-extrabold leading-[1.1] text-ink">{selected.title}</h2>
                 </div>
@@ -324,7 +324,7 @@ export default function Village() {
           <nav className="paper-card rounded-[1.6rem] p-4 shadow-card" aria-label="All places in our little world">
             <div className="flex items-center justify-between px-1">
               <h2 className="font-display text-lg font-extrabold">Or choose from the list</h2>
-              <span className="text-[11px] font-bold text-brown/70">9 places</span>
+              <span className="text-[11px] font-bold text-brown/70">{villageLocations.length} places</span>
             </div>
             <ol className="mt-2 space-y-1">
               {villageLocations.map((location) => (

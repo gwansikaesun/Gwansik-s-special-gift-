@@ -111,6 +111,16 @@ export const achievements: AchievementConfig[] = [
     condition: (s) => s.stats.match.gamesWon >= 2,
     loveReward: 20,
   },
+  {
+    id: 'snowmates-forever',
+    title: 'Snowmates Forever',
+    description: 'Place Ae-sun and Gwan-sik side by side in Our Little Winter.',
+    icon: '⛄',
+    target: 1,
+    progress: (s) => (s.snowyDays.together ? 1 : 0),
+    condition: (s) => s.snowyDays.together,
+    loveReward: 0,
+  },
 ];
 
 export const getAchievement = (id: AchievementId): AchievementConfig | undefined =>

@@ -376,7 +376,7 @@ export function updateFoodie(
   // Player lane glide
   const player = rt.player;
   player.targetLane = clamp(player.targetLane, 0, FOODIE_LANES - 1);
-  const follow = 1 - Math.exp(-16 * dt);
+  const follow = 1 - Math.exp(-26 * dt);
   player.lanePos += (player.targetLane - player.lanePos) * follow;
   if (Math.abs(player.targetLane - player.lanePos) < 0.002) player.lanePos = player.targetLane;
 

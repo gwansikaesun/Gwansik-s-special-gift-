@@ -347,7 +347,7 @@ export function updateGarden(rt: GardenRuntime, dt: number, width: number, heigh
     player.targetX = null;
     player.x = clamp(player.x + direction * 640 * dt, minX, maxX);
   } else if (player.targetX !== null) {
-    const follow = 1 - Math.exp(-17 * dt);
+    const follow = 1 - Math.exp(-26 * dt);
     player.x += (clamp(player.targetX, minX, maxX) - player.x) * follow;
     if (Math.abs(player.targetX - player.x) < 0.3) player.x = clamp(player.targetX, minX, maxX);
   }

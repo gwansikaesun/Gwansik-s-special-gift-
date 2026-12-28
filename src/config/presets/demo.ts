@@ -205,6 +205,10 @@ export const demoConfig: PersonalConfig = {
       title: 'The Four Seasons of Us',
       description: 'Spring, summer, autumn and winter. Pick the weather of our little world.',
     },
+    winter: {
+      title: 'Our Little Winter',
+      description: 'A moonlit winter garden under soft falling snow. Roll snowballs, build snowmen and spend a cozy little winter together.',
+    },
   },
   messages: {
     kothamalli: demoKothamalli,

@@ -113,7 +113,7 @@ export default function FoodieAdventure() {
     resetReady: () => void;
     move: (direction: -1 | 1) => void;
   } | null>(null);
-  const swipeRef = useRef<{ pointerId: number; startX: number; startY: number } | null>(null);
+  const swipeRef = useRef<{ pointerId: number; startX: number; startY: number; startTime: number; moved: boolean } | null>(null);
 
   const setPhaseBoth = useCallback((next: FoodiePhase) => {
     phaseRef.current = next;
@@ -460,6 +460,8 @@ export default function FoodieAdventure() {
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
+      startTime: performance.now(),
+      moved: false,
     };
     if (event.pointerType !== 'mouse') {
       try {
@@ -477,17 +479,29 @@ export default function FoodieAdventure() {
     if (!swipe || swipe.pointerId !== event.pointerId) return;
     const dx = event.clientX - swipe.startX;
     const dy = event.clientY - swipe.startY;
-    const threshold = 22;
-    if (Math.abs(dx) >= threshold && Math.abs(dx) > Math.abs(dy) * 1.05) {
+    const threshold = 16;
+    if (Math.abs(dx) >= threshold && Math.abs(dx) > Math.abs(dy) * 0.95) {
       controlsRef.current?.move(dx > 0 ? 1 : -1);
+      swipe.moved = true;
       // Allow another swipe inside the same drag if the finger keeps moving.
       swipe.startX = event.clientX;
       swipe.startY = event.clientY;
+      swipe.startTime = performance.now();
     }
   };
 
   const handlePointerEnd = (event: ReactPointerEvent<HTMLCanvasElement>) => {
-    if (swipeRef.current?.pointerId === event.pointerId) swipeRef.current = null;
+    const swipe = swipeRef.current;
+    if (!swipe || swipe.pointerId !== event.pointerId) return;
+    swipeRef.current = null;
+    // A quick tap on the left or right half also changes lanes (great for thumbs).
+    if (phaseRef.current === 'running' && !swipe.moved && performance.now() - swipe.startTime < 320) {
+      const rect = event.currentTarget.getBoundingClientRect();
+      if (rect.width > 0) {
+        const tapX = event.clientX - rect.left;
+        controlsRef.current?.move(tapX < rect.width / 2 ? -1 : 1);
+      }
+    }
   };
 
   const start = (relaxed: boolean) => controlsRef.current?.start(relaxed);
@@ -496,14 +510,32 @@ export default function FoodieAdventure() {
   const resetReady = () => controlsRef.current?.resetReady();
   const move = (direction: -1 | 1) => controlsRef.current?.move(direction);
 
+  const active = phase !== 'ready';
+
+  /* Lock page scrolling only while a round is active. */
+  useEffect(() => {
+    if (!active) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [active]);
+
   const selectedBest = mode === 'relaxed' ? state.highScores.foodieRelaxed : state.highScores.foodie;
   const ownedCounts = state.stats.foodie.foodCounts;
   const ownedFoods = FOOD_IDS_LIST.filter((foodId) => (ownedCounts[foodId] ?? 0) > 0).length;
 
   return (
     <div>
-      <div className="game-shell">
-        <div className="relative h-[clamp(390px,63dvh,640px)] w-full sm:h-[clamp(470px,66dvh,660px)]">
+      <div className={active ? 'fixed inset-0 z-[80] flex flex-col bg-[#2e2015]' : 'game-shell'}>
+        <div
+          className={
+            active
+              ? 'relative min-h-0 w-full flex-1 overflow-hidden'
+              : 'relative h-[clamp(390px,63dvh,640px)] w-full sm:h-[clamp(470px,66dvh,660px)]'
+          }
+        >
           <canvas
             ref={canvasRef}
             className="block h-full w-full touch-none select-none"
@@ -523,6 +555,15 @@ export default function FoodieAdventure() {
           <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-col gap-1.5 p-2.5 sm:p-3.5">
             <div className="flex items-start justify-between gap-2">
               <div className="flex flex-wrap items-center gap-1.5">
+                {phase === 'running' && (
+                  <Link
+                    to="/village"
+                    className="pointer-events-auto inline-flex h-10 min-w-[44px] items-center justify-center rounded-full border border-brown/15 bg-cream/95 px-2.5 text-xs font-extrabold text-brown shadow-soft transition active:scale-95"
+                    aria-label="Exit game and return to the village"
+                  >
+                    ← <span className="hidden min-[380px]:inline">Exit</span>
+                  </Link>
+                )}
                 <span className="inline-flex items-center gap-1 rounded-full border border-brown/15 bg-cream/95 px-3 py-1.5 text-sm font-extrabold text-ink shadow-soft">
                   <Glyph name="food" className="h-4 w-4" /> {hud.score}
                 </span>
@@ -707,6 +748,9 @@ export default function FoodieAdventure() {
                   <button type="button" onClick={resetReady} className="min-h-[44px] rounded-full px-4 py-2 text-xs font-extrabold text-brown underline decoration-brown/40 underline-offset-4 transition hover:text-ink">
                     Change mode
                   </button>
+                  <Link to="/village" className="btn-ghost w-full" onClick={() => playSfx('click')}>
+                    Exit to the village
+                  </Link>
                 </div>
               </div>
             </div>

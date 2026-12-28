@@ -27,8 +27,11 @@ export function AudioProvider({ children }: { children: ReactNode }) {
   }
 
   // Keep the engine's copy of preferences current, even before it is unlocked.
+  // Real songs are played by the soundtrack music player (one shared audio
+  // element), so the procedural music-box melody is always kept off here.
+  // This guarantees two music sources never play at the same time.
   useEffect(() => {
-    engineRef.current?.applyPrefs(prefs);
+    engineRef.current?.applyPrefs({ ...prefs, musicOn: false });
   }, [prefs]);
 
   // Browsers need a gesture before Web Audio can start. The first tap or

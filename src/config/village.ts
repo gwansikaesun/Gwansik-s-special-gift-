@@ -39,6 +39,7 @@ export const LOCATION_STRUCTURE: LocationStructure[] = [
   { id: 'letters', route: '/letters', x: 410, y: 764, icon: 'letter', accent: '#E99A40' },
   { id: 'memories', route: '/memories', x: 696, y: 752, icon: 'memories', accent: '#D6A19A' },
   { id: 'seasons', route: '/seasons', x: 462, y: 986, icon: 'seasons', accent: '#C97835' },
+  { id: 'winter', route: '/games/snowy-days', x: 700, y: 992, icon: 'winter', accent: '#5F7F95' },
 ];
 
 export const villageLocations: MapLocation[] = LOCATION_STRUCTURE.map((structure) => {
