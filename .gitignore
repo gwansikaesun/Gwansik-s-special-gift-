@@ -1,0 +1,39 @@
+# Dependencies
+node_modules
+
+# Build output
+dist
+dist-ssr
+*.local
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+logs
+*.log
+
+# Editor / OS
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+Thumbs.db
+
+# Vercel
+.vercel
+
+# TypeScript
+*.tsbuildinfo
+
+# ── PRIVATE CONTENT & SECRETS ────────────────────────────────────────────────
+# The original personal configuration in src/config/private/ is tracked in Git
+# on purpose, so Vercel builds the complete original version (including the
+# exact birthday and Ae-sun letters).
+# Still excluded: credentials, env files, private photographs and personal media.
+/public/private-photos/*
+!/public/private-photos/README.md
+.env
+.env.*
+!.env.example

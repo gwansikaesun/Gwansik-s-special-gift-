@@ -1,0 +1,98 @@
+import type { PersonalConfig } from '../../schema';
+import { privateDailyNotes, privateKothamalli } from './cornerNotes';
+
+/* Private content: Krishna's messages, egg secrets and tender notes. */
+
+export const privateMessages: PersonalConfig['messages'] = {
+  kothamalli: privateKothamalli,
+  dailyNotes: privateDailyNotes,
+  krishnaPanel: [
+    'Yen Pavii, yen Ae-sun, yen Kanmani, yen Kothamallii. 🤍',
+    'Unna vita naa sight adichitaee irpannn. 🫣',
+    'U are a magic of my life... 🤌🏻🤍',
+    'Coffee, samosa, nee, naa. Vera enna venum?',
+    'You added colors to my life.',
+    'I love you Pavii. 🤍🫂',
+    'Your Gwan-sik is sending you a hug.',
+    'Nee en life la vanthathuku aprm ellamae azhaga irunchu.',
+    'Un sirippu tha en favourite. 🤍',
+    'Kozhanthaa maari sirikadha... apdi ye sirichitu iru.',
+    'Ithu enna pannalum, enaku unna romba pidichiruku.',
+    'Nee en pakathula irkarthu mattum pothum, yen Kanmani.',
+    'One kiss, one hug, one plate samosa. Order ready, madam. 😚',
+    'En foodie madam ku innaiku enna sapdanum? Naan ready.',
+    'You are my favourite part of every day.',
+    'Summa unna pathutu irundha podhum... enaku time ye theriyadhu.',
+    'Unaku theriyuma? Nee than enaku ellam. 🤍',
+    'Krishna is always on your side. Always.',
+  ],
+  loading: [
+    'Konjam wait pannu, yen Pavii...',
+    'Un Gwan-sik is getting things ready.',
+    'Preparing something cute for you.',
+    'Making your little world a little more beautiful.',
+  ],
+  gardenHeart: [
+    'Indha heart tangerine unaku mattum than. 🤍',
+    'Unna paakumbodhu en heart la eppovume oru tiny festival. Ithu adha oru proof.',
+    'Nee en life la vanthathula irundhu, en heart full ah iruku.',
+    'One heart for you, because you already have mine.',
+    'Yen Kanmani ku oru sweet tangerine. Innum venuma? Innum iruku.',
+    'Un smile ku oru heart. Un koval ku innoru heart.',
+    'Heart tangerine kidaicha, adhu enaku un nyabagam. Ellam un nyabagam than.',
+    'You are my favourite feeling, Pavii. 🤍',
+  ],
+  hugs: [
+    'Oru periya hug, yen Pavii. 🫂🤍',
+    'Inga vaa... unaku evlo neram hug venumo, avlo neram. 🫂',
+    'A tight hug for my Kanmani, sent straight from Krishna. 🤍',
+    'Close your eyes. Oru second onna irundha mari feel aagum. Hug delivered. 🫂',
+  ],
+  compliments: [
+    'Un sirippu enaku romba pidichiruku. 🤍',
+    'Un eyes la oru chinna magic iruku, Pavii.',
+    'Nee romba azhagu. Aana athu vida nee romba nallavanga.',
+    'Un koval enaku eppovume pudikum.',
+    'Nee sirikumbodhu, room ye bright aagura mari irukum.',
+    'You are the softest, sweetest person I know.',
+  ],
+  eggs: {
+    'moon-goodnight': 'Good night, yen Pavii. 🤍',
+    'coffee-cups': "Two cups, one table, and my favourite person across from me. Coffee tastes better when you're beside me. 🤍",
+    'steps-heart': 'Some steps lead to classrooms. These led me a little closer to you.',
+    'butterfly-compliment': 'Un sirippu... enaku romba pidichiruku. 🤍',
+    'rare-tangerine': 'I love you Pavii. 🤍',
+    'signature-hug': 'One virtual hug from your Gwan-sik. 🫂🤍',
+    'tree-envelope': 'A little letter was tucked under our tree.',
+    'hold-hands': 'Kai pidichu nadakalam, yen Kanmani? 🤍',
+    sunshine: 'Nee en life oda sunshine, Pavii. 🤍',
+    'cafe-samosa': 'Samosa with you is better than samosa alone. Always. 🫓🤍',
+    'soundtrack-secret': 'Our playlist is waiting for songs, but my favourite sound is your laugh. 🤍',
+    'memory-ticket': 'Movie nights hit different when your shoulder is next to mine. 🤍',
+    'kothamalli-flower': 'A little kothamalli flower for the sweetest person I know. 🌿🤍',
+    'star-wish': 'I wished for a lot of things... then you happened. 🤍',
+  },
+  secretUnlocks: {
+    'secret-1': 'Unna miss panra naal la, intha note ah padicho. Naan unna romba miss panren, Pavii. 🤍',
+    'secret-2': 'Un smile ah naan eppovume nyabagathula vachirupann. Especially un koval face. 🫣',
+    'secret-3': 'Nee en life la vanthathuku aprm, naan innum konjam happy ah, innum konjam soft ah aayiten.',
+  },
+  treeWelcome: [
+    'Welcome back, yen Pavii. Our little tree kept your seat warm. 🤍',
+    "Look who's here! Our little tree missed you, but she is very happy now.",
+  ],
+  treeWatered: [
+    'A little water, a little love. Our tree is growing.',
+    'Slurp, slurp! Our little tree says thank you.',
+  ],
+  treeAlreadyWatered: [
+    'She has had her drink today. She is happily soaking up the sun.',
+    'Our little tree is already refreshed for today. Come back and visit her anytime.',
+  ],
+  treeHarvest: [
+    'Fresh tangerines, picked with love.',
+    'A little basket of sunshine for you.',
+  ],
+  memoryEmpty: 'This page is waiting for our real photo and a handwritten caption from Krishna.',
+  soundtrackEmpty: 'Our playlist is waiting for its first song.',
+};
