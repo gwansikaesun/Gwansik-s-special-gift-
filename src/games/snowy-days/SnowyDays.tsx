@@ -4,12 +4,12 @@ import { AnimatePresence, motion } from 'framer-motion';
 import type { SavedSnowman } from '../../types';
 import {
   LARGE_SNOWMAN_RADIUS,
+  ROUND_SNOWMEN,
   SNOWBALL_MAX_RADIUS,
   SNOWBALL_START_RADIUS,
   SNOWY_CHALLENGE_SECONDS,
-  SNOWY_MILESTONES,
   SNOWY_TOGETHER_LINES,
-  TOGETHER_DISTANCE_FRACTION,
+  SNOWMAN_SLOTS,
 } from '../../config/snowy';
 import { useProgress } from '../../context/ProgressContext';
 import { useAudio } from '../../context/AudioContext';
@@ -140,12 +140,11 @@ export default function SnowyDays() {
   const phaseRef = useRef<SnowPhase>('ready');
   const [timer, setTimer] = useState(SNOWY_CHALLENGE_SECONDS);
   const [roundCount, setRoundCount] = useState(0);
-  const [goalsOpen, setGoalsOpen] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
   const [celebration, setCelebration] = useState(false);
   const [celebrationKey, setCelebrationKey] = useState(0);
   const [burstKey, setBurstKey] = useState(0);
-  const [challengeResult, setChallengeResult] = useState<{ count: number; best: number; newBest: boolean } | null>(null);
+  const [roundResult, setRoundResult] = useState<{ count: number; best: number; newBest: boolean; mode: SnowMode } | null>(null);
   const hintTimerRef = useRef<number | null>(null);
   const dragRef = useRef<{
     pointerId: number;
@@ -189,35 +188,44 @@ export default function SnowyDays() {
     };
     const surfaceY = (x: number): number => rt.groundLine - (4 + Math.min(1.25, binAt(x).snow) * 9);
 
-    const renameOrName = (existing: Snowman, created: Snowman): void => {
-      if (!existing.name && !created.name) {
-        if (existing.xf <= created.xf) {
-          existing.name = 'Ae-sun';
-          created.name = 'Gwan-sik';
-        } else {
-          existing.name = 'Gwan-sik';
-          created.name = 'Ae-sun';
-        }
-      } else if (!existing.name && created.name) {
-        existing.name = created.name === 'Ae-sun' ? 'Gwan-sik' : 'Ae-sun';
-      } else if (existing.name && !created.name) {
-        created.name = existing.name === 'Ae-sun' ? 'Gwan-sik' : 'Ae-sun';
+    const nextFreeSlot = (desiredXf: number): number => {
+      // Place each snowman in a free, evenly spaced spot so they never pile up.
+      const used = new Set<number>();
+      for (const man of rt.snowmen) {
+        const slot = SNOWMAN_SLOTS.findIndex((s) => Math.abs(s - man.xf) < 0.075);
+        if (slot >= 0) used.add(slot);
       }
+      let best = -1;
+      let bestDistance = Infinity;
+      SNOWMAN_SLOTS.forEach((slotX, index) => {
+        if (used.has(index)) return;
+        const distance = Math.abs(slotX - desiredXf);
+        if (distance < bestDistance) {
+          best = index;
+          bestDistance = distance;
+        }
+      });
+      if (best < 0) best = rt.snowmen.length % SNOWMAN_SLOTS.length;
+      return SNOWMAN_SLOTS[best];
     };
 
     const finishSnowman = (base: SnowBall, head: SnowBall) => {
+      if (rt.count >= ROUND_SNOWMEN) return;
+      const desiredXf = clamp(base.x / Math.max(1, rt.worldW), 0.05, 0.95);
+      const placedXf = nextFreeSlot(desiredXf);
+      const builtThisRound = rt.count;
       const created: Snowman = {
         id: `snowman-${Date.now()}-${rt.serial++}`,
-        xf: clamp(base.x / Math.max(1, rt.worldW), 0.08, 0.92),
-        baseR: base.r,
-        headR: head.r,
-        name: null,
+        xf: placedXf,
+        baseR: clamp(base.r, 12, 60),
+        headR: clamp(head.r, 8, 34),
+        name: builtThisRound === 0 ? 'Ae-sun' : builtThisRound === 1 ? 'Gwan-sik' : null,
         style: Math.floor(Math.random() * 4),
         bornAt: rt.time,
       };
       // Snow puff and sparkles at the meeting point.
-      for (let i = 0; i < 16; i += 1) {
-        const angle = (Math.PI * 2 * i) / 16 + Math.random();
+      for (let i = 0; i < 14; i += 1) {
+        const angle = (Math.PI * 2 * i) / 14 + Math.random();
         rt.puffs.push({
           x: base.x,
           y: base.y - base.r,
@@ -230,22 +238,6 @@ export default function SnowyDays() {
       }
       rt.puffs.push({ x: base.x, y: base.y - base.r * 2.1, vx: 0, vy: -26, life: 1.5, max: 1.5, r: 12, char: '✨' });
 
-      const neighbor = rt.snowmen.find(
-        (item) => item.id !== created.id && Math.abs(item.xf - created.xf) <= TOGETHER_DISTANCE_FRACTION,
-      );
-      const beforeNames = new Map(rt.snowmen.map((item) => [item.id, item.name]));
-      let togetherNow = false;
-      const renamed: { id: string; name: 'Ae-sun' | 'Gwan-sik' }[] = [];
-      if (neighbor) {
-        const wasTogether = progressRef.current.snowyDays.together;
-        renameOrName(neighbor, created);
-        if (!wasTogether) togetherNow = true;
-        if (neighbor.name && beforeNames.get(neighbor.id) !== neighbor.name) {
-          renamed.push({ id: neighbor.id, name: neighbor.name });
-        }
-        if (created.name) renamed.push({ id: created.id, name: created.name });
-      }
-
       const saved: SavedSnowman = {
         id: created.id,
         x: created.xf,
@@ -255,41 +247,52 @@ export default function SnowyDays() {
         style: created.style,
       };
       rt.snowmen.push(created);
-      if (rt.snowmen.length > 40) rt.snowmen.splice(0, rt.snowmen.length - 40);
       rt.balls = rt.balls.filter((item) => item.id !== base.id && item.id !== head.id);
       rt.count += 1;
       setRoundCount(rt.count);
 
-      const result = recordSnowman({
+      recordSnowman({
         snowman: saved,
-        large: base.r >= LARGE_SNOWMAN_RADIUS,
-        renamed: renamed.length > 0 ? renamed : undefined,
+        large: created.baseR >= LARGE_SNOWMAN_RADIUS,
       });
 
       playSfx('success');
-      if (togetherNow || result.togetherNow || result.newMilestones.some((milestone) => milestone.level === 4)) {
+      if (rt.count === 2) {
+        // Ae-sun and Gwan-sik are together. One gentle little celebration.
         setCelebration(true);
         setCelebrationKey((key) => key + 1);
         setBurstKey((key) => key + 1);
         playSfx('magic');
-        for (let i = 0; i < 10; i += 1) {
+        for (let i = 0; i < 5; i += 1) {
           rt.puffs.push({
-            x: base.x + (Math.random() - 0.5) * 60,
+            x: base.x + (Math.random() - 0.5) * 50,
             y: surfaceY(base.x) - base.r * 2.4,
-            vx: (Math.random() - 0.5) * 26,
-            vy: -34 - Math.random() * 26,
-            life: 2.4,
-            max: 2.4,
+            vx: (Math.random() - 0.5) * 20,
+            vy: -30 - Math.random() * 20,
+            life: 2.2,
+            max: 2.2,
             r: 12,
-            char: Math.random() < 0.5 ? '🤍' : '💗',
+            char: '🤍',
           });
         }
-      } else {
-        showHint(
-          base.r >= LARGE_SNOWMAN_RADIUS
-            ? 'A big, beautiful snowman! ⛄'
-            : 'A lovely little snowman! Build another one beside it. ⛄',
-        );
+      } else if (rt.count < ROUND_SNOWMEN) {
+        showHint(`${created.name ? `${created.name} is ready! ` : ''}${rt.count} of ${ROUND_SNOWMEN} snowmen built. ⛄`);
+      }
+
+      if (rt.count >= ROUND_SNOWMEN) {
+        // Round complete: five snowmen are built.
+        phaseRef.current = 'done';
+        setPhase('done');
+        let best = progressRef.current.snowyDays.bestChallenge;
+        let newBest = false;
+        if (modeRef.current === 'challenge') {
+          const result = recordSnowyChallenge(rt.count);
+          best = result.best;
+          newBest = result.newBest;
+        }
+        setRoundResult({ count: rt.count, best, newBest, mode: modeRef.current });
+        setCelebration(false);
+        playSfx('success');
       }
     };
 
@@ -680,27 +683,6 @@ export default function SnowyDays() {
         }
       }
 
-      // Persistent little heart between a named pair
-      const named = rt.snowmen.filter((man) => man.name);
-      if (named.length >= 2) {
-        for (let i = 0; i < named.length; i += 1) {
-          for (let j = i + 1; j < named.length; j += 1) {
-            const a = named[i];
-            const b = named[j];
-            if (a.name === b.name) continue;
-            if (Math.abs(a.xf - b.xf) > TOGETHER_DISTANCE_FRACTION) continue;
-            const midX = ((a.xf + b.xf) / 2) * worldW;
-            const topY = surfaceY(midX) - Math.max(a.baseR, b.baseR) * 2.4 - 34 + Math.sin(time * 2.2) * 5;
-            ctx.font = '22px "Nunito", sans-serif';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.globalAlpha = 0.6 + 0.35 * Math.sin(time * 2.4);
-            ctx.fillText('🤍', midX, topY);
-            ctx.globalAlpha = 1;
-          }
-        }
-      }
-
       // Snowballs on the ground or lifted
       for (const ball of rt.balls) {
         const shade = ctx.createRadialGradient(ball.x - ball.r * 0.35, ball.y - ball.r * 0.4, ball.r * 0.15, ball.x, ball.y, ball.r);
@@ -862,7 +844,7 @@ export default function SnowyDays() {
             phaseRef.current = 'done';
             setPhase('done');
             const result = recordSnowyChallenge(rt.count);
-            setChallengeResult({ count: rt.count, best: result.best, newBest: result.newBest });
+            setRoundResult({ count: rt.count, best: result.best, newBest: result.newBest, mode: 'challenge' });
             playSfx(rt.count > 0 ? 'success' : 'soft');
           }
         }
@@ -1065,15 +1047,16 @@ export default function SnowyDays() {
     const rt = rtRef.current;
     rt.balls = [];
     rt.puffs = [];
+    rt.snowmen = [];
     rt.count = 0;
     rt.timer = nextMode === 'challenge' ? SNOWY_CHALLENGE_SECONDS : 0;
     rt.supplyFlash = 0;
+    rt.bins = Array.from({ length: BIN_COUNT }, () => ({ snow: 0.95 }));
     dragRef.current = null;
     setRoundCount(0);
     setTimer(SNOWY_CHALLENGE_SECONDS);
-    setChallengeResult(null);
+    setRoundResult(null);
     setCelebration(false);
-    setGoalsOpen(false);
     setHint(null);
     setBurstKey(0);
   };
@@ -1145,7 +1128,6 @@ export default function SnowyDays() {
   }, [phase]);
 
   const active = phase !== 'ready';
-  const milestonesDone = state.snowyDays.milestones;
   const timerText = `${Math.floor(timer / 60)}:${String(timer % 60).padStart(2, '0')}`;
   const stayOnPage = phase === 'done' || phase === 'paused';
 
@@ -1176,7 +1158,7 @@ export default function SnowyDays() {
                 {mode === 'cozy' ? '🌙 Cozy' : `⏱ ${timerText}`}
               </span>
               <span className="rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] font-extrabold whitespace-nowrap" aria-live="polite">
-                ⛄ {roundCount}
+                ⛄ {roundCount}/{ROUND_SNOWMEN}
               </span>
             </div>
             <div className="flex items-center gap-1.5">
@@ -1232,70 +1214,19 @@ export default function SnowyDays() {
             )}
           </AnimatePresence>
 
-          {/* Bottom bar while active: quick controls + goals */}
+          {/* Bottom bar while active */}
           {active && phase !== 'done' && (
             <div className="safe-bottom pointer-events-none absolute inset-x-0 bottom-0 z-20 flex items-end justify-between gap-2 px-2 pb-1.5">
-              <p className="pointer-events-auto max-w-[70%] rounded-xl bg-[#0f2238]/70 px-2.5 py-1.5 text-[10px] font-bold leading-snug text-cream/90 backdrop-blur-sm sm:text-[11px]">
+              <p className="pointer-events-auto max-w-[74%] rounded-xl bg-[#0f2238]/70 px-2.5 py-1.5 text-[10px] font-bold leading-snug text-cream/90 backdrop-blur-sm sm:text-[11px]">
                 {mode === 'cozy'
-                  ? 'Drag the snow to roll a ball. Roll it to grow. Drop a small ball on a bigger one to build a snowman.'
-                  : 'Build as many snowmen as you can before time runs out!'}
+                  ? `Cozy mode: build ${ROUND_SNOWMEN} snowmen at your own pace. Drag to roll, roll to grow, stack a small ball on a big one.`
+                  : `Challenge: build ${ROUND_SNOWMEN} snowmen before the 120 seconds end.`}
               </p>
-              <button
-                type="button"
-                onClick={() => setGoalsOpen((open) => !open)}
-                className="pointer-events-auto inline-flex h-10 shrink-0 items-center gap-1 rounded-full border border-white/20 bg-[#1b3450]/85 px-3 text-[11px] font-extrabold text-cream shadow-soft backdrop-blur-sm active:scale-95"
-                aria-expanded={goalsOpen}
-              >
-                🎯 {milestonesDone.length}/5
-              </button>
+              <span className="pointer-events-auto inline-flex h-10 shrink-0 items-center gap-1 rounded-full border border-white/20 bg-[#1b3450]/85 px-3 text-[11px] font-extrabold text-cream shadow-soft backdrop-blur-sm">
+                ⛄ {roundCount}/{ROUND_SNOWMEN}
+              </span>
             </div>
           )}
-
-          {/* Cozy milestones panel */}
-          <AnimatePresence>
-            {goalsOpen && active && phase !== 'done' && (
-              <motion.aside
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 8 }}
-                className="paper-card absolute bottom-14 right-2 z-30 w-[min(88%,19rem)] rounded-2xl p-3 shadow-lift"
-                aria-label="Cozy milestones"
-              >
-                <div className="flex items-center justify-between">
-                  <p className="font-display text-sm font-extrabold text-ink">Cozy milestones</p>
-                  <button
-                    type="button"
-                    onClick={() => setGoalsOpen(false)}
-                    className="flex h-8 w-8 items-center justify-center rounded-full border border-brown/20 bg-cream text-lg leading-none text-brown"
-                    aria-label="Close milestones"
-                  >
-                    ×
-                  </button>
-                </div>
-                <ul className="mt-2 space-y-1.5">
-                  {SNOWY_MILESTONES.map((milestone) => {
-                    const done = milestonesDone.includes(milestone.level);
-                    return (
-                      <li key={milestone.level} className="flex items-start gap-2 text-[11px] font-bold leading-snug">
-                        <span
-                          className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] ${
-                            done ? 'bg-[#DCEBCB] text-forest' : 'bg-cream text-brown/70'
-                          }`}
-                          aria-hidden="true"
-                        >
-                          {done ? '✓' : milestone.level}
-                        </span>
-                        <span className={done ? 'text-brown/70 line-through' : 'text-ink'}>
-                          {milestone.title} — {milestone.description}{' '}
-                          <span className="font-extrabold text-burnt">+{milestone.lp} LP</span>
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </motion.aside>
-            )}
-          </AnimatePresence>
 
           {/* Ready / start overlay */}
           {phase === 'ready' && (
@@ -1308,8 +1239,8 @@ export default function SnowyDays() {
                   <p className="mt-2 font-hand text-2xl leading-none text-burnt">Even the coldest days feel warm with you.</p>
                   <h2 className="mt-1 font-display text-[1.6rem] font-extrabold leading-tight sm:text-2xl">Snowy Days With You</h2>
                   <p className="mt-1.5 text-xs font-semibold leading-relaxed text-brown sm:text-sm">
-                    Drag on the snowy ground to gather a snowball. Roll it to make it bigger. Lift a smaller snowball and drop it onto a
-                    bigger one to build a snowman.
+                    Build {ROUND_SNOWMEN} snowmen in one cozy round. Drag on the snow to roll a snowball, roll it to grow, then drop a
+                    smaller ball onto a bigger one. The first two are Ae-sun and Gwan-sik.
                   </p>
 
                   <div className="mt-3 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Choose a snow mode">
@@ -1329,7 +1260,7 @@ export default function SnowyDays() {
                       }`}
                     >
                       <span className="block text-sm font-extrabold">Cozy mode</span>
-                      <span className="block text-[11px] font-bold opacity-80">No timer. Just build and relax.</span>
+                      <span className="block text-[11px] font-bold opacity-80">No timer. Build 5 snowmen and relax.</span>
                     </button>
                     <button
                       type="button"
@@ -1347,24 +1278,23 @@ export default function SnowyDays() {
                       }`}
                     >
                       <span className="block text-sm font-extrabold">Challenge</span>
-                      <span className="block text-[11px] font-bold opacity-80">120 seconds. How many snowmen?</span>
+                      <span className="block text-[11px] font-bold opacity-80">120 seconds. Build 5 snowmen!</span>
                     </button>
                   </div>
 
                   <button type="button" onClick={() => startGame(mode)} className="btn-primary mt-3.5 w-full" autoFocus>
                     Start building ⛄
                   </button>
-                  <div className="mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] font-extrabold text-brown/85">
-                    {state.snowyDays.built > 0 && <span>Snowmen built: {state.snowyDays.built}</span>}
-                    {state.snowyDays.bestChallenge > 0 && <span>Challenge best: {state.snowyDays.bestChallenge}</span>}
-                  </div>
+                  {state.snowyDays.bestChallenge > 0 && (
+                    <p className="mt-2 text-[11px] font-extrabold text-brown/85">Best challenge: {state.snowyDays.bestChallenge} of {ROUND_SNOWMEN} snowmen</p>
+                  )}
                   {state.snowyDays.snowmen.length > 0 && (
                     <p className="mt-1.5 text-[11px] font-bold text-brown/80">
-                      ⛄ {state.snowyDays.snowmen.length} snowmen are waiting in your winter scene. Let&apos;s keep them company.
+                      ⛄ {state.snowyDays.snowmen.length} snowmen from your last round are waiting in the snow.
                     </p>
                   )}
                   <p className="mt-2 text-[11px] font-semibold leading-relaxed text-brown/75">
-                    Tap and hold to pause whenever you like. Touch, mouse and pen all work.
+                    Pause or restart whenever you like. Touch, mouse and pen all work.
                   </p>
                 </div>
               </div>
@@ -1395,33 +1325,51 @@ export default function SnowyDays() {
             </div>
           )}
 
-          {/* Challenge finished overlay */}
-          {phase === 'done' && challengeResult && (
-            <div className="absolute inset-0 z-40 flex items-center justify-center overflow-y-auto bg-[#0c1c30]/75 p-4 backdrop-blur-[2px]">
-              <div className="paper-card w-full max-w-sm rounded-[1.6rem] p-5 text-center shadow-lift">
-                <p className="font-hand text-2xl leading-none text-burnt">Time&apos;s up!</p>
-                <h2 className="mt-1 font-display text-2xl font-extrabold leading-tight">
-                  {challengeResult.count > 0
-                    ? `You built ${challengeResult.count} ${challengeResult.count === 1 ? 'snowman' : 'snowmen'}!`
-                    : 'The snow is still falling.'}
-                </h2>
-                <div className="mt-3 flex items-end justify-center gap-2">
-                  <span className="font-display text-5xl font-extrabold leading-none text-ink">{challengeResult.count}</span>
-                  <span className="pb-1 text-xs font-extrabold uppercase tracking-wider text-brown">snowmen</span>
+          {/* Round finished overlay: warm snowy ending scene */}
+          {phase === 'done' && roundResult && (
+            <div className="absolute inset-0 z-40 flex items-center justify-center overflow-y-auto bg-[#0c1c30]/55 p-4 backdrop-blur-[1px]">
+              <div className="relative w-full max-w-sm overflow-hidden rounded-[1.8rem] border-2 border-white/50 p-5 text-center shadow-lift" style={{ background: 'radial-gradient(circle at 50% 0%, #FFFFFF 0%, #EAF3FC 45%, #CFE1F2 100%)' }}>
+                <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+                  {[0, 1, 2, 3, 4].map((heart) => (
+                    <span key={heart} className="intro-heart is-on absolute bottom-20 text-xl" style={{ left: `${10 + heart * 20}%`, animationDelay: `${heart * 0.5}s` }}>
+                      🤍
+                    </span>
+                  ))}
                 </div>
-                <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-[#FCE7CA] px-3.5 py-1.5 text-sm font-extrabold text-ink">
-                  🏆 Personal best: {challengeResult.best}
-                  {challengeResult.newBest && <span className="ml-1 text-burnt">· New best!</span>}
+                <p className="relative font-hand text-2xl leading-none text-burnt">
+                  {roundResult.mode === 'challenge'
+                    ? roundResult.count >= ROUND_SNOWMEN
+                      ? 'You did it in time! ⏱'
+                      : "Time's up!"
+                    : 'Our little winter scene'}
                 </p>
-                <div className="mt-4 flex flex-col gap-2">
-                  <button type="button" onClick={restart} className="btn-primary w-full" autoFocus>
-                    Try again ↺
+                <h2 className="relative mt-1 font-display text-2xl font-extrabold leading-tight text-ink">
+                  {roundResult.count >= ROUND_SNOWMEN
+                    ? 'Five snowmen, one warm winter. 🤍'
+                    : `You built ${roundResult.count} ${roundResult.count === 1 ? 'snowman' : 'snowmen'}!`}
+                </h2>
+                <div className="relative mt-3 flex items-end justify-center gap-1 text-3xl" aria-hidden="true">
+                  {Array.from({ length: Math.max(1, roundResult.count) }).map((_, index) => (
+                    <span key={index} className={index === 1 ? 'text-4xl' : ''}>⛄</span>
+                  ))}
+                </div>
+                <p className="relative mt-3 font-hand text-[1.5rem] leading-snug text-ink">
+                  {roundResult.count >= ROUND_SNOWMEN
+                    ? 'Evlo kulira irunthalum, un kooda iruntha pothum, yen Pavii. 🤍'
+                    : 'Paravala Pavii. Konjam neram rest eduthuko, aprom innoru try pannalaam. 🤍'}
+                </p>
+                {roundResult.mode === 'challenge' && (
+                  <p className="relative mt-2 inline-flex items-center gap-1.5 rounded-full bg-[#FCE7CA] px-3.5 py-1.5 text-xs font-extrabold text-ink">
+                    Best: {roundResult.best} of {ROUND_SNOWMEN} snowmen
+                    {roundResult.newBest && <span className="ml-1 text-burnt">· New best!</span>}
+                  </p>
+                )}
+                <div className="relative mt-4 flex flex-col gap-2">
+                  <button type="button" onClick={() => startGame(modeRef.current)} className="btn-primary w-full" autoFocus>
+                    Play again ↺
                   </button>
-                  <button type="button" onClick={() => startGame('cozy')} className="btn-secondary w-full">
-                    Keep building in Cozy mode
-                  </button>
-                  <Link to="/village" onClick={() => playSfx('click')} className="btn-ghost w-full">
-                    Back to the village
+                  <Link to="/village" onClick={() => playSfx('click')} className="btn-secondary w-full">
+                    Return to Village
                   </Link>
                 </div>
               </div>
@@ -1461,17 +1409,14 @@ export default function SnowyDays() {
                   </div>
                   <div className="relative mx-auto flex h-20 w-20 items-center justify-center gap-1 text-4xl" aria-hidden="true">
                     <span>⛄</span>
-                    <span className="text-2xl">💗</span>
+                    <span className="text-2xl">🤍</span>
                     <span>⛄</span>
                   </div>
-                  <p className="relative mt-2 font-hand text-2xl leading-none text-burnt">Level 4 — Together</p>
+                  <p className="relative mt-2 font-hand text-2xl leading-none text-burnt">Ae-sun &amp; Gwan-sik</p>
                   <h2 className="relative mt-1 font-display text-2xl font-extrabold leading-tight text-ink">
                     {SNOWY_TOGETHER_LINES.title}
                   </h2>
                   <p className="relative mt-2 font-hand text-[1.5rem] leading-snug text-ink">{SNOWY_TOGETHER_LINES.tamil}</p>
-                  <p className="relative mt-2 text-xs font-extrabold uppercase tracking-wider text-brown">
-                    Ae-sun &amp; Gwan-sik · Snowmates Forever unlocked
-                  </p>
                   <div className="relative mt-4 flex flex-col gap-2">
                     <button type="button" onClick={() => setCelebration(false)} className="btn-primary w-full" autoFocus>
                       Keep building ⛄
@@ -1490,30 +1435,6 @@ export default function SnowyDays() {
       {/* Cozy info below the ready game (normal page flow) */}
       {phase === 'ready' && (
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          <section className="paper-card rounded-[1.5rem] p-4" aria-label="Cozy milestones">
-            <h2 className="font-display text-lg font-extrabold">Cozy milestones</h2>
-            <ul className="mt-2 space-y-1.5">
-              {SNOWY_MILESTONES.map((milestone) => {
-                const done = milestonesDone.includes(milestone.level);
-                return (
-                  <li key={milestone.level} className="flex items-start gap-2 text-xs font-bold leading-snug">
-                    <span
-                      className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] ${
-                        done ? 'bg-[#DCEBCB] text-forest' : 'bg-cream text-brown/70'
-                      }`}
-                      aria-hidden="true"
-                    >
-                      {done ? '✓' : milestone.level}
-                    </span>
-                    <span className={done ? 'text-brown/70' : 'text-ink'}>
-                      <span className="font-extrabold">{milestone.title}</span> — {milestone.description}{' '}
-                      <span className="font-extrabold text-burnt">+{milestone.lp} Love Points</span>
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
           <section className="paper-card rounded-[1.5rem] p-4" aria-label="How to play">
             <h2 className="font-display text-lg font-extrabold">How to play</h2>
             <ul className="mt-2 space-y-1.5 text-xs font-bold leading-relaxed text-brown">
@@ -1527,9 +1448,19 @@ export default function SnowyDays() {
                 <span className="text-ink">Stack:</span> lift a smaller snowball and drop it on a bigger one to make a snowman.
               </li>
               <li>
-                <span className="text-ink">Together:</span> build two snowmen beside each other for a little surprise. 🤍
+                <span className="text-ink">Finish:</span> build {ROUND_SNOWMEN} snowmen to complete the round. The first two are Ae-sun and Gwan-sik. 🤍
               </li>
             </ul>
+          </section>
+          <section className="paper-card rounded-[1.5rem] p-4" aria-label="Two little ways to play">
+            <h2 className="font-display text-lg font-extrabold">Two little ways to play</h2>
+            <p className="mt-2 text-xs font-bold leading-relaxed text-brown">
+              <span className="text-ink">Cozy:</span> no timer. Take your time and build all five snowmen.
+            </p>
+            <p className="mt-1.5 text-xs font-bold leading-relaxed text-brown">
+              <span className="text-ink">Challenge:</span> build all five snowmen before 120 seconds end. Pausing stops the timer.
+            </p>
+            <p className="mt-2 font-hand text-xl leading-snug text-brown">Summa oru winter evening. 🤍</p>
           </section>
         </div>
       )}

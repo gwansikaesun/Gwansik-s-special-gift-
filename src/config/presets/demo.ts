@@ -147,7 +147,6 @@ export const demoConfig: PersonalConfig = {
       aesun: 'Meera',
       kanmani: 'Chelam',
       kothamalli: 'Sundari',
-      kozhantha: 'Kutty',
     },
   },
   intro: {

@@ -41,9 +41,6 @@ export function Footer() {
           <Link to="/notes" className="rounded-full px-2 py-1.5 transition hover:text-burnt">
             Today’s Note
           </Link>
-          <Link to="/rewards" className="rounded-full px-2 py-1.5 transition hover:text-burnt">
-            Rewards
-          </Link>
           <Link to="/letters" className="rounded-full px-2 py-1.5 transition hover:text-burnt">
             Letters
           </Link>

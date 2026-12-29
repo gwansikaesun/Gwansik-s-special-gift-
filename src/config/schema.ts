@@ -24,7 +24,6 @@ export interface PeopleConfig {
     aesun: string;
     kanmani: string;
     kothamalli: string;
-    kozhantha: string;
   };
 }
 
@@ -224,6 +223,10 @@ export interface PersonalConfig {
     subtitle: string;
     reveal: string;
     messages: string[];
+    /** Optional editable notes for the interactive objects in the scene. */
+    objects?: { id: 'tree' | 'window' | 'noticeboard' | 'stairs' | 'beside'; label: string; note: string }[];
+    /** Optional lines shown in Quiet together mode. */
+    quietLines?: string[];
   };
   letters: LetterConfig[];
   gardenNotes: LetterConfig[];

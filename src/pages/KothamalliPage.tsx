@@ -2,45 +2,30 @@ import { useRef, useState } from 'react';
 import type { CornerKey } from '../types';
 import type { SfxName } from '../utils/audioEngine';
 import { personalConfig } from '../config/personal';
-import { eggMessages, kothamalliMessages } from '../config/messages';
-import { useProgress } from '../context/ProgressContext';
+import { kothamalliMessages } from '../config/messages';
 import { useAudio } from '../context/AudioContext';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Glyph } from '../components/illustrations/Glyphs';
 
-interface CornerButton {
+type Reaction = 'idle' | 'wiggle' | 'smile' | 'water' | 'pat' | 'hug' | 'kiss' | 'blush' | 'heart';
+
+interface MoodButton {
   key: CornerKey;
   label: string;
   emoji: string;
   accent: string;
   sfx: SfxName;
+  reaction: Reaction;
 }
 
-const BUTTONS: CornerButton[] = [
-  { key: 'miss', label: 'I miss you.', emoji: '🫂', accent: '#E99A40', sfx: 'soft' },
-  { key: 'hug', label: 'I need a hug.', emoji: '🤗', accent: '#D6A19A', sfx: 'hug' },
-  { key: 'hungry', label: "I'm hungry.", emoji: '🍛', accent: '#C97835', sfx: 'serve' },
-  { key: 'smile', label: 'Make me smile.', emoji: '😊', accent: '#E9B94F', sfx: 'page' },
-  { key: 'cute', label: 'Tell me something cute.', emoji: '🌼', accent: '#82946A', sfx: 'heart' },
-  { key: 'kiss', label: 'Give me a kiss.', emoji: '😚', accent: '#D97F72', sfx: 'kiss' },
-  { key: 'here', label: 'I just want you here.', emoji: '🤍', accent: '#45634A', sfx: 'soft' },
-];
-
-const FLOATERS: Record<CornerKey, string[]> = {
-  miss: ['💌', '🤍', '🫂', '✨'],
-  hug: ['🫂', '💗', '🤍', '🫂'],
-  hungry: ['🍛', '🥟', '🍕', '🍦'],
-  smile: ['😊', '🌼', '✨', '😄'],
-  cute: ['🌼', '🍊', '💗', '✨'],
-  kiss: ['😚', '💗', '🤍', '😘'],
-  here: ['🤍', '🕯️', '💌', '✨'],
-};
-
-const FLOAT_SPOTS = [
-  { left: '10%', top: '20%' },
-  { left: '78%', top: '16%' },
-  { left: '14%', top: '62%' },
-  { left: '80%', top: '58%' },
+const MOODS: MoodButton[] = [
+  { key: 'miss', label: 'I miss you', emoji: '🫂', accent: '#E99A40', sfx: 'soft', reaction: 'heart' },
+  { key: 'hug', label: 'I need a hug', emoji: '🤗', accent: '#D6A19A', sfx: 'hug', reaction: 'hug' },
+  { key: 'hungry', label: "I'm hungry", emoji: '🍛', accent: '#C97835', sfx: 'serve', reaction: 'smile' },
+  { key: 'smile', label: 'Make me smile', emoji: '😊', accent: '#E9B94F', sfx: 'page', reaction: 'wiggle' },
+  { key: 'cute', label: 'Tell me something cute', emoji: '🌼', accent: '#82946A', sfx: 'heart', reaction: 'blush' },
+  { key: 'kiss', label: 'Give me a kiss', emoji: '😚', accent: '#D97F72', sfx: 'kiss', reaction: 'kiss' },
+  { key: 'here', label: 'I just want you here', emoji: '🤍', accent: '#45634A', sfx: 'soft', reaction: 'heart' },
 ];
 
 const LEAF_CLUSTERS: [number, number, number, number, string][] = [
@@ -52,11 +37,26 @@ const LEAF_CLUSTERS: [number, number, number, number, string][] = [
   [112, 112, 42, 0.58, '#A7CB8C'],
 ];
 
-/* Kothamalli: a little potted coriander plant with a soft face, the mascot
-   of this comfort corner. Original illustration. */
-function KothamalliMascot() {
+const REACTION_CLASS: Record<Reaction, string> = {
+  idle: '',
+  wiggle: 'koth-wiggle',
+  smile: 'animate-gentle-bounce',
+  water: 'koth-grow',
+  pat: 'koth-squish',
+  hug: 'koth-squish',
+  kiss: 'koth-kiss',
+  blush: 'koth-wiggle',
+  heart: 'animate-gentle-bounce',
+};
+
+/* Kothamalli: a little potted coriander plant with a soft face.
+   The face changes with how you play with her. Original illustration. */
+function KothamalliMascot({ reaction, pat }: { reaction: Reaction; pat: boolean }) {
+  const smiling = reaction === 'smile' || reaction === 'wiggle' || reaction === 'water' || reaction === 'kiss' || pat;
+  const blushing = reaction === 'blush' || reaction === 'kiss' || reaction === 'hug';
+  const eyesClosed = reaction === 'hug' || reaction === 'kiss';
   return (
-    <svg viewBox="0 0 200 200" className="h-44 w-44 drop-shadow-sm sm:h-56 sm:w-56" aria-hidden="true" focusable="false">
+    <svg viewBox="0 0 200 200" className="h-44 w-44 drop-shadow-sm sm:h-56 sm:w-56" role="img" aria-label="Kothamalli, a cute little coriander plant in a terracotta pot" focusable="false">
       <defs>
         <radialGradient id="koth-glow" cx="50%" cy="50%" r="50%">
           <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.85" />
@@ -67,7 +67,7 @@ function KothamalliMascot() {
       <ellipse cx="100" cy="183" rx="56" ry="9" fill="#795139" opacity="0.16" />
 
       {/* Stems */}
-      <g fill="none" stroke="#4E7E4A" strokeWidth="4.6" strokeLinecap="round">
+      <g fill="none" stroke="#4E7E4A" strokeWidth="4.6" strokeLinecap="round" style={{ transition: 'transform 400ms ease', transformOrigin: '100px 130px', transform: reaction === 'water' || reaction === 'wiggle' ? 'scale(1.08) rotate(2deg)' : undefined }}>
         <path d="M100 128 C98 108 92 92 80 76" />
         <path d="M102 128 C106 106 114 88 126 72" />
         <path d="M100 128 C100 100 100 78 100 58" />
@@ -78,33 +78,17 @@ function KothamalliMascot() {
       {/* Coriander leaves */}
       {LEAF_CLUSTERS.map(([x, y, rot, scale, color], index) => (
         <g key={index} transform={`translate(${x} ${y}) rotate(${rot}) scale(${scale})`}>
-          <path
-            d="M0 0 C-12 -10 -26 -6 -30 -20 C-20 -22 -14 -18 -8 -22 C-4 -14 -2 -8 0 0 Z"
-            fill={color}
-            stroke="#45634A"
-            strokeWidth="1.8"
-            strokeLinejoin="round"
-          />
-          <path
-            d="M0 0 C12 -10 26 -6 30 -20 C20 -22 14 -18 8 -22 C4 -14 2 -8 0 0 Z"
-            fill={color}
-            stroke="#45634A"
-            strokeWidth="1.8"
-            strokeLinejoin="round"
-          />
-          <path
-            d="M0 0 C-3 -14 0 -26 0 -34 C5 -24 5 -12 0 0 Z"
-            fill={color}
-            stroke="#45634A"
-            strokeWidth="1.8"
-            strokeLinejoin="round"
-          />
+          <path d="M0 0 C-12 -10 -26 -6 -30 -20 C-20 -22 -14 -18 -8 -22 C-4 -14 -2 -8 0 0 Z" fill={color} stroke="#45634A" strokeWidth="1.8" strokeLinejoin="round" />
+          <path d="M0 0 C12 -10 26 -6 30 -20 C20 -22 14 -18 8 -22 C4 -14 2 -8 0 0 Z" fill={color} stroke="#45634A" strokeWidth="1.8" strokeLinejoin="round" />
+          <path d="M0 0 C-3 -14 0 -26 0 -34 C5 -24 5 -12 0 0 Z" fill={color} stroke="#45634A" strokeWidth="1.8" strokeLinejoin="round" />
         </g>
       ))}
 
-      {/* Stem curl */}
-      <path d="M112 128 C116 116 122 108 130 102" fill="none" stroke="#4E7E4A" strokeWidth="4" strokeLinecap="round" />
-      <circle cx="132" cy="100" r="4.6" fill="#8DB676" stroke="#45634A" strokeWidth="1.6" />
+      {/* Stem curl in the water reaction */}
+      <g transform={reaction === 'water' ? 'translate(0 -6)' : undefined} style={{ transition: 'transform 500ms ease' }}>
+        <path d="M112 128 C116 116 122 108 130 102" fill="none" stroke="#4E7E4A" strokeWidth="4" strokeLinecap="round" />
+        <circle cx="132" cy="100" r="4.6" fill="#8DB676" stroke="#45634A" strokeWidth="1.6" />
+      </g>
 
       {/* Terracotta pot */}
       <path d="M64 128 H136 L127 178 Q100 185 73 178 Z" fill="#D98F4D" stroke="#8A5228" strokeWidth="3" strokeLinejoin="round" />
@@ -112,54 +96,114 @@ function KothamalliMascot() {
       <path d="M74 170 Q100 177 126 170" fill="none" stroke="#F6C98A" strokeWidth="3" strokeLinecap="round" opacity="0.65" />
 
       {/* Face */}
-      <circle cx="86" cy="148" r="3.2" fill="#3B2A20" />
-      <circle cx="114" cy="148" r="3.2" fill="#3B2A20" />
-      <circle cx="85" cy="147" r="1" fill="#FFF5E4" />
-      <circle cx="113" cy="147" r="1" fill="#FFF5E4" />
-      <path d="M92 156 Q100 164 108 156" fill="none" stroke="#3B2A20" strokeWidth="2.8" strokeLinecap="round" />
-      <ellipse cx="78" cy="155" rx="6.5" ry="3.4" fill="#D6A19A" opacity="0.6" />
-      <ellipse cx="122" cy="155" rx="6.5" ry="3.4" fill="#D6A19A" opacity="0.6" />
+      {eyesClosed ? (
+        <>
+          <path d="M80 148 Q86 152 92 148" fill="none" stroke="#3B2A20" strokeWidth="2.8" strokeLinecap="round" />
+          <path d="M108 148 Q114 152 120 148" fill="none" stroke="#3B2A20" strokeWidth="2.8" strokeLinecap="round" />
+        </>
+      ) : (
+        <>
+          <circle cx="86" cy="148" r={reaction === 'blush' ? '3.8' : '3.2'} fill="#3B2A20" />
+          <circle cx="114" cy="148" r={reaction === 'blush' ? '3.8' : '3.2'} fill="#3B2A20" />
+          <circle cx="85" cy="147" r="1" fill="#FFF5E4" />
+          <circle cx="113" cy="147" r="1" fill="#FFF5E4" />
+        </>
+      )}
+      {smiling ? (
+        <path d="M90 155 Q100 167 110 155 Z" fill="#8F4A40" opacity="0.85" />
+      ) : (
+        <path d="M92 156 Q100 163 108 156" fill="none" stroke="#3B2A20" strokeWidth="2.8" strokeLinecap="round" />
+      )}
+      <ellipse cx="78" cy="155" rx="6.5" ry="3.4" fill="#D6A19A" opacity={blushing ? 0.95 : 0.55} style={{ transition: 'opacity 300ms ease' }} />
+      <ellipse cx="122" cy="155" rx="6.5" ry="3.4" fill="#D6A19A" opacity={blushing ? 0.95 : 0.55} style={{ transition: 'opacity 300ms ease' }} />
+
+      {/* A tiny heart held in the pot when she is happy */}
+      {reaction === 'heart' && (
+        <g className="animate-gentle-bounce">
+          <path d="M100 116 C94 108 82 112 86 122 C89 129 100 136 100 136 C100 136 111 129 114 122 C118 112 106 108 100 116 Z" fill="#FFF8EA" stroke="#C97835" strokeWidth="2.2" />
+        </g>
+      )}
     </svg>
   );
 }
 
+function Floaters({ items, nonce }: { items: string[]; nonce: number }) {
+  const spots = [
+    { left: '12%', top: '18%' },
+    { left: '76%', top: '14%' },
+    { left: '16%', top: '60%' },
+    { left: '78%', top: '56%' },
+  ];
+  return (
+    <div className="pointer-events-none absolute inset-0 z-10" aria-hidden="true">
+      {items.map((emoji, index) => (
+        <span
+          key={`${nonce}-${index}`}
+          className="cafe-heart-pop absolute text-2xl sm:text-3xl"
+          style={{ left: spots[index % spots.length].left, top: spots[index % spots.length].top, animationDelay: `${index * 0.16}s` }}
+        >
+          {emoji}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 export default function KothamalliPage() {
-  const { state, recordKothamalliVisit, discoverEgg } = useProgress();
   const { playSfx } = useAudio();
-  const [active, setActive] = useState<{ key: CornerKey; text: string } | null>(null);
-  const [pulse, setPulse] = useState(0);
-  const [flowerFound, setFlowerFound] = useState(() => state.eggsFound.includes('kothamalli-flower'));
-  const turnsRef = useRef<Record<CornerKey, number>>({
-    miss: -1,
-    hug: -1,
-    hungry: -1,
-    smile: -1,
-    cute: -1,
-    kiss: -1,
-    here: -1,
-  });
+  const [reaction, setReaction] = useState<Reaction>('idle');
+  const [nonce, setNonce] = useState(0);
+  const [floaters, setFloaters] = useState<string[]>([]);
+  const [message, setMessage] = useState<string | null>(null);
+  const [mode, setMode] = useState<'idle' | 'note' | 'hug' | 'food' | 'kiss' | 'quiet'>('idle');
+  const [patNonce, setPatNonce] = useState(0);
+  const turnsRef = useRef<Record<CornerKey, number>>({ miss: -1, hug: -1, hungry: -1, smile: -1, cute: -1, kiss: -1, here: -1 });
 
   const location = personalConfig.locations.kothamalli;
-  const totalMessages = Object.values(kothamalliMessages).reduce((sum, list) => sum + list.length, 0);
-  const activeMeta = active ? BUTTONS.find((button) => button.key === active.key) ?? null : null;
 
-  const handlePress = (button: CornerButton) => {
-    const list = kothamalliMessages[button.key] ?? [];
-    if (list.length === 0) return;
-    // Step through each mood's messages in order, so none repeats until the
-    // whole list has been seen.
-    const next = (turnsRef.current[button.key] + 1) % list.length;
-    turnsRef.current[button.key] = next;
-    setActive({ key: button.key, text: list[next] });
-    setPulse((value) => value + 1);
-    recordKothamalliVisit();
-    playSfx(button.sfx);
+  const react = (next: Reaction, sfx: SfxName, emojis: string[], nextMessage: string | null, nextMode: typeof mode) => {
+    setReaction(next);
+    setNonce((value) => value + 1);
+    setFloaters(emojis);
+    setMessage(nextMessage);
+    setMode(nextMode);
+    playSfx(sfx);
   };
 
-  const handleFlower = () => {
-    discoverEgg('kothamalli-flower');
-    setFlowerFound(true);
-    playSfx('magic');
+  const nextLine = (key: CornerKey): string => {
+    const list = kothamalliMessages[key] ?? [];
+    if (list.length === 0) return '🤍';
+    const index = (turnsRef.current[key] + 1) % list.length;
+    turnsRef.current[key] = index;
+    return list[index];
+  };
+
+  const handleMood = (mood: MoodButton) => {
+    const line = nextLine(mood.key);
+    if (mood.key === 'miss') {
+      react('heart', mood.sfx, ['💌', '🤍', '✨'], line, 'note');
+    } else if (mood.key === 'hug') {
+      react('hug', 'hug', ['🫂', '🤍'], 'Inga vaa... oru periya tight hug. 🤗🤍', 'hug');
+    } else if (mood.key === 'hungry') {
+      react('smile', mood.sfx, ['🍛', '🥟', '🥟', '✨'], line, 'food');
+    } else if (mood.key === 'smile') {
+      react('wiggle', mood.sfx, ['😄', '🌼', '✨'], line, 'idle');
+    } else if (mood.key === 'cute') {
+      react('blush', mood.sfx, ['🌼', '🤍'], line, 'note');
+    } else if (mood.key === 'kiss') {
+      react('kiss', mood.sfx, ['😚', '💋', '🤍'], 'One flying kiss for my Pavii. 😚🤍', 'kiss');
+    } else {
+      react('heart', mood.sfx, [], null, 'quiet');
+    }
+  };
+
+  const handlePlantTap = () => {
+    react('wiggle', 'soft', ['🌿', '😊'], nextLine('smile'), 'idle');
+  };
+
+  const handlePat = () => {
+    setPatNonce((value) => value + 1);
+    react('pat', 'soft', ['🖐️', '🤍'], nextLine('cute'), 'note');
   };
 
   return (
@@ -167,111 +211,129 @@ export default function KothamalliPage() {
       <PageHeader
         eyebrow="A soft little corner for every mood"
         title={location.title}
-        subtitle={location.description}
+        subtitle="Tap her, water her, or tell her what you need. She is always happy to see you."
         glyph={<Glyph name="flower" className="h-10 w-10" />}
         accent="olive"
       >
-        <span className="chip px-3 py-2 text-sm">
-          <Glyph name="flower" className="h-4 w-4" /> {totalMessages} little messages
-        </span>
-        <span className="chip px-3 py-2 text-sm">🤍 {state.stats.kothamalliVisits} moments shared</span>
+        <span className="chip px-3 py-2 text-sm">Always here for you 🤍</span>
       </PageHeader>
 
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
         {/* Comfort stage */}
         <section className="paper-card rounded-[1.75rem] p-3.5 shadow-card sm:p-4" aria-label="Kothamalli's comfort corner">
           <div
-            className="relative flex min-h-[340px] flex-col items-center justify-center overflow-hidden rounded-[1.4rem] border border-olive/25 px-3 pb-4 pt-5 sm:min-h-[390px]"
+            className={`relative flex min-h-[340px] flex-col items-center justify-center overflow-hidden rounded-[1.4rem] border border-olive/25 px-3 pb-4 pt-5 transition-colors duration-500 sm:min-h-[390px] ${
+              mode === 'quiet' ? 'bg-[#F4F1E4]' : ''
+            }`}
             style={{
               background:
-                'radial-gradient(circle at 50% 26%, #FFF8EA 0%, #F2EDDC 55%, #E6E2CE 100%)',
+                mode === 'quiet'
+                  ? 'radial-gradient(circle at 50% 30%, #FFFBF0 0%, #F0EBD9 60%, #E3DFCB 100%)'
+                  : 'radial-gradient(circle at 50% 26%, #FFF8EA 0%, #F2EDDC 55%, #E6E2CE 100%)',
             }}
           >
-            {/* Decorative background leaves */}
             <span className="pointer-events-none absolute -left-5 top-5 text-6xl opacity-20" aria-hidden="true">
               🌿
             </span>
             <span className="pointer-events-none absolute -right-4 bottom-16 rotate-12 text-6xl opacity-20" aria-hidden="true">
               🌼
             </span>
-            <span className="pointer-events-none absolute left-6 bottom-6 text-3xl opacity-25" aria-hidden="true">
-              ✨
-            </span>
 
-            {/* Floating accent emojis for the chosen mood */}
-            {active && (
-              <div className="pointer-events-none absolute inset-0 z-10" aria-hidden="true">
-                {FLOATERS[active.key].slice(0, 4).map((emoji, index) => {
-                  const floatsUp = active.key === 'hug' || active.key === 'kiss' || active.key === 'miss' || active.key === 'here';
-                  return (
-                    <span
-                      key={`${active.key}-${pulse}-${index}`}
-                      className={`absolute text-2xl sm:text-3xl ${floatsUp ? 'cafe-heart-pop' : 'animate-gentle-bounce'}`}
-                      style={{
-                        left: FLOAT_SPOTS[index].left,
-                        top: FLOAT_SPOTS[index].top,
-                        animationDelay: `${index * 0.16}s`,
-                      }}
-                    >
-                      {emoji}
-                    </span>
-                  );
-                })}
+            {floaters.length > 0 && mode !== 'quiet' && <Floaters items={floaters} nonce={nonce} />}
+
+            {/* Cute food surprise for "I'm hungry" */}
+            {mode === 'food' && (
+              <div className="relative z-10 mb-2 flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-tangerine/35 bg-cream/90 px-3 py-1.5 text-sm font-extrabold text-ink shadow-soft">
+                <span aria-hidden="true">🍛</span> Biryani
+                <span aria-hidden="true">🥟</span> Momos
+                <span aria-hidden="true">🥟</span> Samosa
+                <span className="text-burnt">— edhu venum madam?</span>
               </div>
             )}
 
-            {/* Mascot */}
-            <div
-              key={`${active?.key ?? 'rest'}-${pulse}`}
-              className={`relative z-10 ${active ? 'animate-gentle-bounce' : ''}`}
-              style={{ animationDuration: '2.6s' }}
-            >
-              <KothamalliMascot />
-            </div>
+            {/* Kiss flying toward the screen */}
+            {mode === 'kiss' && (
+              <div className="pointer-events-none absolute inset-0 z-20" aria-hidden="true">
+                <span className="cafe-heart-pop absolute left-[20%] top-[30%] text-3xl">😘</span>
+                <span className="cafe-heart-pop absolute left-[62%] top-[22%] text-3xl" style={{ animationDelay: '0.25s' }}>💋</span>
+                <span className="cafe-heart-pop absolute left-[42%] top-[48%] text-2xl" style={{ animationDelay: '0.5s' }}>🤍</span>
+              </div>
+            )}
 
-            <p className="relative z-10 mt-1 text-center text-[11px] font-extrabold uppercase tracking-[0.16em] text-olive">
-              Kothamalli is listening
-            </p>
+            {/* Hug wrap */}
+            {mode === 'hug' && (
+              <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center" aria-hidden="true">
+                <span className="koth-hug-ring absolute h-60 w-60 rounded-full border-4 border-rose/40 sm:h-72 sm:w-72" />
+              </div>
+            )}
 
-            {/* A little flower tucked in the corner (Easter egg) */}
+            {/* Mascot: tap to wiggle or smile */}
             <button
               type="button"
-              onClick={handleFlower}
-              className="scene-button-hotspot animate-soft-pulse absolute bottom-3 right-3 z-20 inline-flex h-12 w-12 items-center justify-center rounded-full border border-olive/45 bg-cream/85 shadow-lift transition hover:bg-cream active:scale-95"
-              aria-label="A little kothamalli flower tucked in the corner of this scene. Tap it."
-              title="A little something growing in the corner..."
+              onClick={handlePlantTap}
+              className={`relative z-10 rounded-full focus-visible:outline-offset-4 ${REACTION_CLASS[reaction]}`}
+              key={reaction === 'water' || reaction === 'wiggle' || reaction === 'kiss' ? `${reaction}-${nonce}` : 'plant'}
+              aria-label="Kothamalli the coriander plant. Tap her to make her wiggle and smile."
+              title="Tap Kothamalli"
             >
-              <Glyph name="flower" className="h-8 w-8" />
-              <span className="absolute -right-1 -top-1 text-xs" aria-hidden="true">✨</span>
+              <KothamalliMascot reaction={reaction} pat={patNonce > 0 && reaction === 'pat'} />
+            </button>
+
+            <p className="relative z-10 mt-1 text-center text-[11px] font-extrabold uppercase tracking-[0.16em] text-olive">
+              {mode === 'quiet' ? 'Just sitting here with you' : 'Tap her anytime'}
+            </p>
+
+            {mode === 'quiet' && (
+              <div className="relative z-10 mt-2 flex items-center gap-1.5 text-2xl" aria-hidden="true">
+                <span className="animate-soft-pulse">🤍</span>
+              </div>
+            )}
+          </div>
+
+          {/* Reaction strip */}
+          <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => react('water', 'pour', ['💧', '🌿', '🌱'], nextLine('cute'), 'idle')}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border-2 border-olive/30 bg-[#F3F5EA] px-3.5 py-2 text-xs font-extrabold text-forest transition hover:bg-[#e9eedc] active:scale-[0.97]"
+            >
+              <span aria-hidden="true">💧</span> Water her
+            </button>
+            <button
+              type="button"
+              onClick={handlePat}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border-2 border-rose/40 bg-[#FBEAE8] px-3.5 py-2 text-xs font-extrabold text-brown transition hover:bg-[#f6ddd9] active:scale-[0.97]"
+            >
+              <span aria-hidden="true">🖐️</span> Pat her
+            </button>
+            <button
+              type="button"
+              onClick={() => react('heart', 'hug', ['🤍', '✨'], nextLine('here'), 'note')}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border-2 border-tangerine/40 bg-[#FFF0D4] px-3.5 py-2 text-xs font-extrabold text-ink transition hover:bg-[#ffe6c2] active:scale-[0.97]"
+            >
+              <span aria-hidden="true">🤍</span> Hold a heart
+            </button>
+            <button
+              type="button"
+              onClick={() => react('kiss', 'kiss', ['😚', '💋', '🤍'], 'One flying kiss for my Pavii. 😚🤍', 'kiss')}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border-2 border-rose/40 bg-[#FBEAE8] px-3.5 py-2 text-xs font-extrabold text-brown transition hover:bg-[#f6ddd9] active:scale-[0.97]"
+            >
+              <span aria-hidden="true">😘</span> Flying kiss
             </button>
           </div>
 
           {/* Message card */}
-          <div className="mt-3 rounded-[1.35rem] border-2 border-olive/25 bg-[#FFFDF6] px-4 py-4 shadow-soft" role="status" aria-live="polite">
-            {active && activeMeta ? (
-              <>
-                <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-burnt">
-                  Because you pressed “{activeMeta.label}”
+          {mode !== 'quiet' && (
+            <div className="mt-3 rounded-[1.35rem] border-2 border-olive/25 bg-[#FFFDF6] px-4 py-4 shadow-soft" role="status" aria-live="polite">
+              {message ? (
+                <p className="font-hand text-[1.65rem] leading-[1.22] text-ink sm:text-[1.85rem]">{message}</p>
+              ) : (
+                <p className="font-hand text-[1.65rem] leading-[1.22] text-ink sm:text-[1.85rem]">
+                  Hi Pavii. Pick whatever you are feeling today. I am right here. 🤍
                 </p>
-                <p className="mt-1.5 font-hand text-[1.65rem] leading-[1.22] text-ink sm:text-[1.85rem]">
-                  {active.text}
-                </p>
-              </>
-            ) : (
-              <>
-                <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-burnt">Welcome in</p>
-                <p className="mt-1.5 font-hand text-[1.65rem] leading-[1.22] text-ink sm:text-[1.85rem]">
-                  Pick whatever you are feeling today. I am right here. 🤍
-                </p>
-              </>
-            )}
-            {flowerFound && (
-              <p className="mt-3 flex items-start gap-2 rounded-2xl border border-olive/35 bg-[#EEF3E7] px-3 py-2 text-xs font-bold leading-relaxed text-forest">
-                <span aria-hidden="true">🌿</span>
-                <span>{eggMessages['kothamalli-flower']}</span>
-              </p>
-            )}
-          </div>
+              )}
+            </div>
+          )}
         </section>
 
         {/* Mood buttons */}
@@ -280,38 +342,28 @@ export default function KothamalliPage() {
             What do you need right now?
           </h2>
           <p className="mt-1 text-xs font-semibold leading-relaxed text-brown">
-            Press any button, as many times as you like. Each mood has its own little pile of messages, and none of
-            them repeats until you have heard them all.
+            Press anything, as many times as you like. Nothing here runs out and there is nothing to finish.
           </p>
 
           <div className="mt-3.5 grid grid-cols-2 gap-2.5">
-            {BUTTONS.map((button) => {
-              const selected = active?.key === button.key;
+            {MOODS.map((mood) => {
               return (
                 <button
-                  key={button.key}
+                  key={mood.key}
                   type="button"
-                  onClick={() => handlePress(button)}
-                  aria-pressed={selected}
-                  className={`group flex min-h-[64px] items-center gap-2.5 rounded-2xl border-2 px-3 py-2.5 text-left transition duration-200 active:scale-[0.98] ${
-                    selected
-                      ? 'border-tangerine bg-[#FFF0D4] shadow-soft'
-                      : 'border-brown/15 bg-cream/80 hover:-translate-y-0.5 hover:border-tangerine/50 hover:bg-cream'
-                  } ${button.key === 'here' ? 'col-span-2 sm:col-span-1' : ''}`}
+                  onClick={() => handleMood(mood)}
+                  className={`group flex min-h-[64px] items-center gap-2.5 rounded-2xl border-2 border-brown/15 bg-cream/80 px-3 py-2.5 text-left transition duration-200 hover:-translate-y-0.5 hover:border-tangerine/50 hover:bg-cream active:scale-[0.98] ${
+                    mood.key === 'here' ? 'col-span-2 sm:col-span-1' : ''
+                  }`}
                 >
                   <span
                     className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-xl shadow-soft transition group-hover:scale-105"
-                    style={{ backgroundColor: `${button.accent}2e`, boxShadow: `inset 0 0 0 1.5px ${button.accent}66` }}
+                    style={{ backgroundColor: `${mood.accent}2e`, boxShadow: `inset 0 0 0 1.5px ${mood.accent}66` }}
                     aria-hidden="true"
                   >
-                    {button.emoji}
+                    {mood.emoji}
                   </span>
-                  <span className="min-w-0 flex-1 text-[13px] font-extrabold leading-tight text-ink sm:text-sm">
-                    {button.label}
-                  </span>
-                  <span className="shrink-0 text-sm text-burnt opacity-60 transition group-hover:opacity-100" aria-hidden="true">
-                    →
-                  </span>
+                  <span className="min-w-0 flex-1 text-[13px] font-extrabold leading-tight text-ink sm:text-sm">{mood.label}</span>
                 </button>
               );
             })}
@@ -319,11 +371,7 @@ export default function KothamalliPage() {
 
           <div className="mt-4 rounded-2xl border border-brown/12 bg-cream/70 px-4 py-3">
             <p className="text-[11px] font-semibold leading-relaxed text-brown/85">
-              This corner is for whenever you are bored, sad, happy, tired or missing me. There is no wrong reason to
-              visit, and nothing here runs out. Come back as often as you like. 🤍
-            </p>
-            <p className="mt-2 font-hand text-xl leading-snug text-brown">
-              Even on your busiest day, a little hug is only one tap away.
+              This corner is for whenever you are bored, sad, happy, tired or missing me. Come back as often as you like. 🤍
             </p>
           </div>
         </section>

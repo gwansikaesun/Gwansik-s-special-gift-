@@ -22,11 +22,15 @@ export const getSnowyMilestone = (level: number): SnowyMilestone | undefined =>
   SNOWY_MILESTONES.find((milestone) => milestone.level === level);
 
 export const SNOWY_CHALLENGE_SECONDS = 120;
+/** Snowmen to complete one round (Cozy and Challenge). */
+export const ROUND_SNOWMEN = 5;
+/** Evenly spaced placement slots so five snowmen fit on every screen. */
+export const SNOWMAN_SLOTS = [0.12, 0.31, 0.5, 0.69, 0.88];
 
 /** Base snowball radius when it is first rolled up, in CSS pixels. */
 export const SNOWBALL_START_RADIUS = 8;
 /** Maximum radius a snowball can grow to. */
-export const SNOWBALL_MAX_RADIUS = 68;
+export const SNOWBALL_MAX_RADIUS = 60;
 /** A base snowball at or above this radius makes a "large" snowman. */
 export const LARGE_SNOWMAN_RADIUS = 46;
 /** Two finished snowmen within this fraction of the scene width count as beside each other. */

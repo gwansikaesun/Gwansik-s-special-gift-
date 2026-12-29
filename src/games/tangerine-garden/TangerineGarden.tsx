@@ -656,10 +656,6 @@ export default function TangerineGarden() {
                     <span className="rounded-xl border border-brown/15 bg-cream/80 px-2 py-1.5">Rare {result.rare}</span>
                   </div>
 
-                  <p className="mt-2.5 inline-flex items-center gap-1.5 rounded-full bg-[#FCE7CA] px-3.5 py-1.5 text-sm font-extrabold text-ink">
-                    <Glyph name="heart" className="h-4 w-4" /> +{result.lovePointsEarned} Love Points
-                  </p>
-
                   {result.unlockedNotes.length > 0 && (
                     <div className="mt-3 rounded-2xl border border-tangerine/40 bg-[#FFF2DA] p-3 text-left">
                       <p className="text-xs font-extrabold uppercase tracking-wider text-burnt">Collectible letter unlocked</p>

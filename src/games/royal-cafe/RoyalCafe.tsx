@@ -1,298 +1,145 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AnimatePresence, motion } from 'framer-motion';
-import type { AddIn, CupId, DrinkId, EggId } from '../../types';
+import { motion } from 'framer-motion';
+import type { AddIn, CupId, DrinkId } from '../../types';
+import type { CafeSnackOrder } from '../../config/schema';
+import { cafeCustomers } from '../../config/cafeCustomers';
+import { gameCopy } from '../../config/messages';
 import { personalConfig } from '../../config/personal';
-import { eggMessages, gameCopy } from '../../config/messages';
-import { challengeProgress, getDailyChallenges } from '../../config/cafeChallenges';
-import { formatClock, toDateKey } from '../../utils/date';
-import { freshDailyCafe } from '../../utils/progress';
 import { useProgress } from '../../context/ProgressContext';
 import { useAudio } from '../../context/AudioContext';
-import { ConfettiBurst } from '../../components/ui/ConfettiBurst';
-import { Glyph } from '../../components/illustrations/Glyphs';
-import { CafeScene } from './CafeScene';
 import { BiscuitArt, CafeAvatar, CupArt, type AvatarMood } from './CafeArt';
 import {
   ADDIN_EMOJI,
   ADDIN_LABELS,
   ADDIN_ORDER,
-  CAFE_DECOR,
+  AVATAR_KINDS,
   CUP_OPTIONS,
   DRINK_LABELS,
-  KRISHNA_BONUS,
+  EMPTY_PREPARED,
   SHIFT_SECONDS,
   addInListText,
   allowedAddIns,
-  createCafeOrder,
   cupLabel,
-  emptyPrepared,
-  emptyShiftStats,
   evaluateOrder,
   isPreparedReadyToServe,
-  pickRemark,
-  qualityLabel,
   snacksListText,
   sortAddIns,
   type CafeMode,
   type CafeOrder,
   type CafePhase,
+  type Customer,
+  type CustomerAvatarKind,
   type OrderQuality,
   type PreparedOrder,
-  type ShiftStats,
-  type ShiftSummary,
 } from './logic';
 
+interface ShiftResult {
+  mode: CafeMode;
+  orders: number;
+  perfect: number;
+  best: number;
+  newBest: boolean;
+  endMessage: string;
+}
+
 interface FeedbackState {
-  order: CafeOrder;
+  orderId: string;
   quality: OrderQuality;
-  satisfaction: number;
-  earned: number;
-  completedChallenges: { id: string; label: string; reward: number; icon: string }[];
   remark: string;
   mood: AvatarMood;
 }
 
-interface EggNote {
-  eggId: EggId;
-  text: string;
-  isNew: boolean;
+interface LeavingState {
+  orderId: string;
+  reaction: string;
 }
 
-const AUTO_NEXT_MS = 3400;
-const POUR_MS = 1150;
+const ACCENTS = ['#D6A19A', '#82946A', '#E99A40', '#C97835', '#45634A', '#B98552', '#5F7F95', '#D98F7D'];
+const QUALITY_LABEL: Record<OrderQuality, string> = { perfect: 'Perfect order! 🤍', partial: 'Almost right!', wrong: 'Different from the order' };
 
-const QUALITY_BADGE: Record<OrderQuality, string> = {
-  perfect: 'bg-[#DCEBCB] text-forest',
-  partial: 'bg-[#FCE7CA] text-burnt',
-  wrong: 'bg-[#F6DCD7] text-[#8F4438]',
-};
+const randInt = (min: number, max: number): number => min + Math.floor(Math.random() * (max - min + 1));
+const pick = <T,>(items: T[]): T => items[Math.floor(Math.random() * items.length)];
+
+function shuffle<T>(items: T[]): T[] {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function spokenLine(drink: DrinkId, cup: CupId, ingredients: AddIn[], snacks: CafeSnackOrder): string {
+  const parts = [`one ${DRINK_LABELS[drink].toLowerCase()} in a ${cupLabel(cup).toLowerCase()}`];
+  if (ingredients.length > 0) parts.push(`with ${ingredients.map((a) => ADDIN_LABELS[a].toLowerCase()).join(', ')}`);
+  if (snacks.samosa > 0) parts.push(`${snacks.samosa} samosa${snacks.samosa > 1 ? 's' : ''}`);
+  if (snacks.biscuit > 0) parts.push(`${snacks.biscuit} biscuit${snacks.biscuit > 1 ? 's' : ''}`);
+  return `Hi! Can I get ${parts.join(', ')}, please?`;
+}
 
 export default function RoyalCafe() {
-  const { state, recordCafeOrder, recordCafeShift, discoverEgg } = useProgress();
+  const { recordCafeOrder, recordCafeShift } = useProgress();
   const { playSfx } = useAudio();
   const cafe = gameCopy.cafe;
   const people = personalConfig.people;
 
-  const today = toDateKey();
-  const dailyChallenges = useMemo(() => getDailyChallenges(today), [today]);
-  const daily = state.stats.cafe.daily.date === today ? state.stats.cafe.daily : freshDailyCafe(today);
-  const unlockedDecor = CAFE_DECOR.filter((item) => state.lovePoints >= item.unlockLp).map((item) => item.id);
-
-  const progressRef = useRef(state);
-  progressRef.current = state;
-
   const [phase, setPhase] = useState<CafePhase>('ready');
-  const phaseRef = useRef<CafePhase>('ready');
-  const [mode, setMode] = useState<CafeMode>('timed');
-  const modeRef = useRef<CafeMode>('timed');
+  const [mode, setMode] = useState<CafeMode>('relaxed');
   const [paused, setPaused] = useState(false);
-  const pausedRef = useRef(false);
   const [timeLeft, setTimeLeft] = useState(SHIFT_SECONDS);
-  const [order, setOrder] = useState<CafeOrder | null>(null);
-  const [prepared, setPrepared] = useState<PreparedOrder>(emptyPrepared);
-  const preparedRef = useRef<PreparedOrder>(prepared);
-  preparedRef.current = prepared;
+  const [orders, setOrders] = useState<CafeOrder[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [prepared, setPrepared] = useState<PreparedOrder>(EMPTY_PREPARED);
   const [feedback, setFeedback] = useState<FeedbackState | null>(null);
-  const feedbackRef = useRef<FeedbackState | null>(null);
-  feedbackRef.current = feedback;
-  const [shift, setShift] = useState<ShiftStats>(emptyShiftStats);
-  const shiftRef = useRef<ShiftStats>(shift);
-  shiftRef.current = shift;
-  const [summary, setSummary] = useState<ShiftSummary | null>(null);
-  const [usualSpotOpen, setUsualSpotOpen] = useState(false);
-  const usualSpotOpenRef = useRef(false);
-  usualSpotOpenRef.current = usualSpotOpen;
-  const [eggNote, setEggNote] = useState<EggNote | null>(null);
-  const [cupTaps, setCupTaps] = useState<string[]>([]);
-  const [burstKey, setBurstKey] = useState(0);
+  const [leaving, setLeaving] = useState<LeavingState | null>(null);
+  const [served, setServed] = useState(0);
+  const [perfectCount, setPerfectCount] = useState(0);
+  const [summary, setSummary] = useState<ShiftResult | null>(null);
 
-  const baselineOrdersRef = useRef(0);
-  const lastCustomerRef = useRef<string | null>(null);
-  const krishnaIndexRef = useRef(0);
-  const lastRemarkRef = useRef<string | undefined>(undefined);
+  const phaseRef = useRef<CafePhase>('ready');
+  const modeRef = useRef<CafeMode>('relaxed');
+  const pausedRef = useRef(false);
+  const feedbackRef = useRef<FeedbackState | null>(null);
+  const leavingRef = useRef<LeavingState | null>(null);
+  const preparedRef = useRef(prepared);
+  const ordersRef = useRef<CafeOrder[]>([]);
+  const selectedIdRef = useRef<string | null>(null);
+  const servedRef = useRef(0);
+  const perfectRef = useRef(0);
+  const groupSerialRef = useRef(0);
+  const coupleIndexRef = useRef(0);
+  const friendCursorRef = useRef(0);
+  const orderSerialRef = useRef(0);
+  const maxConcurrentRef = useRef(2);
   const pourTimerRef = useRef<number | null>(null);
-  const autoNextRef = useRef<number | null>(null);
-  const endShiftRef = useRef<() => void>(() => undefined);
+  const advanceTimerRef = useRef<number | null>(null);
 
   phaseRef.current = phase;
+  modeRef.current = mode;
   pausedRef.current = paused;
+  feedbackRef.current = feedback;
+  leavingRef.current = leaving;
+  preparedRef.current = prepared;
+  ordersRef.current = orders;
+  selectedIdRef.current = selectedId;
+  servedRef.current = served;
+  perfectRef.current = perfectCount;
 
-  const applyMode = (next: CafeMode) => {
-    modeRef.current = next;
-    setMode(next);
-  };
+  const activeOrder = useMemo(() => orders.find((order) => order.id === selectedId) ?? orders[0] ?? null, [orders, selectedId]);
 
-  const clearPourTimer = () => {
-    if (pourTimerRef.current !== null) {
-      window.clearTimeout(pourTimerRef.current);
-      pourTimerRef.current = null;
-    }
-    setPrepared((prev) => (prev.pouring ? { ...prev, pouring: false } : prev));
-  };
+  const clearTimers = useCallback(() => {
+    if (pourTimerRef.current !== null) window.clearTimeout(pourTimerRef.current);
+    if (advanceTimerRef.current !== null) window.clearTimeout(advanceTimerRef.current);
+    pourTimerRef.current = null;
+    advanceTimerRef.current = null;
+  }, []);
 
-  const cancelAutoNext = () => {
-    if (autoNextRef.current !== null) {
-      window.clearTimeout(autoNextRef.current);
-      autoNextRef.current = null;
-    }
-  };
+  useEffect(() => clearTimers, [clearTimers]);
 
-  const commitShift = (next: ShiftStats) => {
-    shiftRef.current = next;
-    setShift(next);
-  };
-
-  const openNextOrder = () => {
-    const built = createCafeOrder({
-      shiftIndex: shiftRef.current.orders,
-      totalOrdersBeforeShift: baselineOrdersRef.current,
-      lastCustomerId: lastCustomerRef.current,
-      krishnaOrderIndex: krishnaIndexRef.current,
-      krishnaOrders: cafe.krishnaOrders,
-    });
-    krishnaIndexRef.current = built.krishnaOrderIndex;
-    lastCustomerRef.current = built.order.customer.id;
-    const fresh = emptyPrepared();
-    preparedRef.current = fresh;
-    setPrepared(fresh);
-    setOrder(built.order);
-  };
-
-  const startShift = (selectedMode: CafeMode) => {
-    clearPourTimer();
-    cancelAutoNext();
-    applyMode(selectedMode);
-    phaseRef.current = 'playing';
-    setPhase('playing');
-    setPaused(false);
-    setUsualSpotOpen(false);
-    setEggNote(null);
-    setCupTaps([]);
-    setBurstKey(0);
-    setFeedback(null);
-    feedbackRef.current = null;
-    setSummary(null);
-    setTimeLeft(SHIFT_SECONDS);
-    baselineOrdersRef.current = progressRef.current.stats.cafe.ordersServed;
-    krishnaIndexRef.current = 0;
-    lastCustomerRef.current = null;
-    lastRemarkRef.current = undefined;
-    const zero = emptyShiftStats();
-    shiftRef.current = zero;
-    setShift(zero);
-    setOrder(null);
-    const fresh = emptyPrepared();
-    preparedRef.current = fresh;
-    setPrepared(fresh);
-    openNextOrder();
-    playSfx('click');
-  };
-
-  const goReady = () => {
-    clearPourTimer();
-    cancelAutoNext();
-    phaseRef.current = 'ready';
-    setPhase('ready');
-    setPaused(false);
-    setUsualSpotOpen(false);
-    setEggNote(null);
-    setCupTaps([]);
-    setBurstKey(0);
-    setFeedback(null);
-    feedbackRef.current = null;
-    setSummary(null);
-    setTimeLeft(SHIFT_SECONDS);
-    const zero = emptyShiftStats();
-    shiftRef.current = zero;
-    setShift(zero);
-    setOrder(null);
-    const fresh = emptyPrepared();
-    preparedRef.current = fresh;
-    setPrepared(fresh);
-    playSfx('click');
-  };
-
-  const advanceToNextCustomer = () => {
-    if (phaseRef.current !== 'playing' || !feedbackRef.current) return;
-    cancelAutoNext();
-    setFeedback(null);
-    feedbackRef.current = null;
-    setBurstKey(0);
-    playSfx('click');
-    openNextOrder();
-  };
-
-  const endShift = () => {
-    if (phaseRef.current !== 'playing') return;
-    clearPourTimer();
-    cancelAutoNext();
-    phaseRef.current = 'summary';
-    setPhase('summary');
-    setPaused(false);
-    setUsualSpotOpen(false);
-    setEggNote(null);
-    const stats = shiftRef.current;
-    const bestResult = recordCafeShift({ lovePointsEarned: stats.lp, ordersServed: stats.orders });
-    const messages = cafe.endMessages;
-    const endMessage =
-      messages.length > 0 ? messages[Math.floor(Math.random() * messages.length)] : 'Semma work, yen foodie madam. 🤍';
-    setSummary({
-      mode: modeRef.current,
-      orders: stats.orders,
-      perfect: stats.perfect,
-      krishna: stats.krishna,
-      lp: stats.lp,
-      challenges: stats.challenges,
-      newBest: bestResult.newBest,
-      best: bestResult.best,
-      endMessage,
-    });
-    setFeedback(null);
-    feedbackRef.current = null;
-    playSfx(stats.orders > 0 ? 'success' : 'soft');
-  };
-  endShiftRef.current = endShift;
-
-  const togglePause = useCallback(() => {
-    if (phaseRef.current !== 'playing') return;
-    if (feedbackRef.current || preparedRef.current.pouring || usualSpotOpenRef.current) return;
-    setPaused((prev) => !prev);
-    playSfx('soft');
-  }, [playSfx]);
-
-  /* Shift countdown: pauses during feedback, pouring and pop-ups. */
+  // Lock page scrolling only while the café is active.
   useEffect(() => {
-    if (
-      phase !== 'playing' ||
-      mode !== 'timed' ||
-      paused ||
-      feedback !== null ||
-      usualSpotOpen ||
-      eggNote !== null ||
-      prepared.pouring
-    ) {
-      return;
-    }
-    let last = performance.now();
-    const id = window.setInterval(() => {
-      const now = performance.now();
-      const dt = Math.min(0.8, Math.max(0, (now - last) / 1000));
-      last = now;
-      setTimeLeft((prev) => Math.max(0, prev - dt));
-    }, 200);
-    return () => window.clearInterval(id);
-  }, [phase, mode, paused, feedback, usualSpotOpen, eggNote, prepared.pouring]);
-
-  useEffect(() => {
-    if (phase === 'playing' && mode === 'timed' && timeLeft <= 0) {
-      endShiftRef.current();
-    }
-  }, [phase, mode, timeLeft]);
-
-  /* Lock page scrolling only during active gameplay. */
-  useEffect(() => {
-    if (phase !== 'playing') return;
+    if (phase === 'ready') return;
     const previous = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
@@ -300,1071 +147,737 @@ export default function RoyalCafe() {
     };
   }, [phase]);
 
-  /* Keyboard: P pauses, Esc closes pop-ups or resumes. */
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target;
-      if (target instanceof HTMLElement && target.closest('input, textarea, select, [contenteditable="true"]')) return;
-
-      if (event.key === 'Escape') {
-        if (usualSpotOpenRef.current) {
-          usualSpotOpenRef.current = false;
-          setUsualSpotOpen(false);
-          playSfx('click');
-          return;
-        }
-        if (pausedRef.current) {
-          setPaused(false);
-          playSfx('click');
-        }
-        return;
-      }
-      if (event.key === 'p' || event.key === 'P') {
-        if (target instanceof HTMLElement && target.closest('[role="dialog"]')) return;
-        togglePause();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [playSfx, togglePause]);
-
-  /* Pause when the tab is hidden. */
-  useEffect(() => {
-    const onVisibility = () => {
-      if (
-        document.hidden &&
-        phaseRef.current === 'playing' &&
-        !pausedRef.current &&
-        !feedbackRef.current &&
-        !preparedRef.current.pouring &&
-        !usualSpotOpenRef.current
-      ) {
-        setPaused(true);
-      }
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, []);
-
-  /* Clean up timers on leave. */
-  useEffect(
-    () => () => {
-      if (pourTimerRef.current !== null) window.clearTimeout(pourTimerRef.current);
-      if (autoNextRef.current !== null) window.clearTimeout(autoNextRef.current);
-    },
-    [],
-  );
-
-  /* Café interactions */
-  const openUsualSpot = () => {
-    cancelAutoNext();
-    usualSpotOpenRef.current = true;
-    setUsualSpotOpen(true);
-    playSfx('page');
+  const makeFriend = (index: number): Customer => {
+    const name = cafeCustomers.friends[index % Math.max(1, cafeCustomers.friends.length)] ?? 'Friend';
+    const avatar: CustomerAvatarKind = AVATAR_KINDS[index % AVATAR_KINDS.length];
+    return { id: `friend-${index}`, name, avatar, accent: ACCENTS[index % ACCENTS.length] };
   };
 
-  const closeUsualSpot = () => {
-    usualSpotOpenRef.current = false;
-    setUsualSpotOpen(false);
+  const makeRecipe = (complexity: number): { cup: CupId; drink: DrinkId; ingredients: AddIn[]; snacks: CafeSnackOrder } => {
+    const drink: DrinkId = Math.random() < 0.5 ? 'coffee' : 'tea';
+    const cup: CupId = Math.random() < 0.5 ? 'orange' : 'cream';
+    const allowed = allowedAddIns(drink);
+    const addCount = complexity <= 0 ? randInt(0, 1) : complexity === 1 ? randInt(0, 2) : randInt(1, Math.min(2, allowed.length));
+    const ingredients = sortAddIns(shuffle(allowed).slice(0, addCount));
+    let samosa = 0;
+    let biscuit = 0;
+    if (complexity <= 0) {
+      const kind = randInt(0, 2);
+      if (kind === 1) samosa = 1;
+      else if (kind === 2) biscuit = 1;
+    } else {
+      samosa = randInt(0, 1);
+      biscuit = Math.random() < 0.45 ? 1 : 0;
+      if (samosa + biscuit === 0 && complexity >= 2) samosa = 1;
+    }
+    return { cup, drink, ingredients, snacks: { samosa, biscuit } };
+  };
+
+  const buildNextGroup = (): CafeOrder[] => {
+    const serial = groupSerialRef.current;
+    groupSerialRef.current += 1;
+    const complexity = Math.min(3, Math.floor(Math.max(0, servedRef.current) / 3));
+
+    // Every third group is Krishna🤍 and Pavii🤍 visiting together.
+    if (serial > 0 && serial % 3 === 0) {
+      const config = cafe.krishnaOrders.length > 0 ? cafe.krishnaOrders[coupleIndexRef.current % cafe.krishnaOrders.length] : null;
+      coupleIndexRef.current += 1;
+      const recipe = config
+        ? {
+            cup: 'orange' as CupId,
+            drink: config.drink,
+            ingredients: sortAddIns(config.ingredients),
+            snacks: { samosa: Math.max(0, config.snacks.samosa), biscuit: Math.max(0, config.snacks.biscuit) },
+          }
+        : makeRecipe(1);
+      orderSerialRef.current += 1;
+      return [
+        {
+          id: `couple-${orderSerialRef.current}`,
+          groupId: `group-${serial}`,
+          customer: { id: 'couple', name: cafeCustomers.couple.first, avatar: 'krishna', accent: '#E99A40' },
+          partnerName: cafeCustomers.couple.second,
+          isCouple: true,
+          ...recipe,
+          line: config?.line ?? spokenLine(recipe.drink, recipe.cup, recipe.ingredients, recipe.snacks),
+          after: config?.after,
+        },
+      ];
+    }
+
+    const groupSize = serial === 0 ? 1 : randInt(1, maxConcurrentRef.current);
+    const friendCount = Math.max(1, cafeCustomers.friends.length);
+    // Sequential cursor: friends in a group never repeat, and the order stays varied.
+    if (serial === 0) friendCursorRef.current = randInt(0, friendCount - 1);
+    const group: CafeOrder[] = [];
+    for (let i = 0; i < groupSize; i += 1) {
+      const customer = makeFriend(friendCursorRef.current);
+      friendCursorRef.current = (friendCursorRef.current + 1 + (serial % 3)) % friendCount;
+      const recipe = makeRecipe(complexity);
+      orderSerialRef.current += 1;
+      group.push({
+        id: `order-${orderSerialRef.current}`,
+        groupId: `group-${serial}`,
+        customer,
+        isCouple: false,
+        ...recipe,
+        line: spokenLine(recipe.drink, recipe.cup, recipe.ingredients, recipe.snacks),
+      });
+    }
+    return group;
+  };
+
+  const topUpQueue = (current: CafeOrder[]): CafeOrder[] => {
+    const next = [...current];
+    let guard = 0;
+    while (next.length < maxConcurrentRef.current && guard < 4) {
+      const group = buildNextGroup();
+      const room = maxConcurrentRef.current - next.length;
+      next.push(...group.slice(0, room));
+      guard += 1;
+    }
+    return next;
+  };
+
+  const startShift = (nextMode: CafeMode) => {
+    clearTimers();
+    setFeedback(null);
+    setLeaving(null);
+    setPrepared(EMPTY_PREPARED);
+    setServed(0);
+    setPerfectCount(0);
+    servedRef.current = 0;
+    perfectRef.current = 0;
+    setSummary(null);
+    setPaused(false);
+    groupSerialRef.current = 0;
+    coupleIndexRef.current = 0;
+    orderSerialRef.current = 0;
+    maxConcurrentRef.current = typeof window !== 'undefined' && window.innerWidth >= 640 ? 3 : 2;
+    setTimeLeft(SHIFT_SECONDS);
+    const initial = topUpQueue([]);
+    setOrders(initial);
+    setSelectedId(initial[0]?.id ?? null);
+    modeRef.current = nextMode;
+    setMode(nextMode);
+    phaseRef.current = 'playing';
+    setPhase('playing');
     playSfx('click');
   };
 
-  const handleTapCup = (cupId: string) => {
-    if (cupTaps.includes(cupId)) return;
-    const next = [...cupTaps, cupId];
-    if (next.length >= 2) {
-      setCupTaps([]);
-      cancelAutoNext();
-      const isNew = discoverEgg('coffee-cups');
-      setEggNote({ eggId: 'coffee-cups', text: eggMessages['coffee-cups'], isNew });
-      playSfx(isNew ? 'magic' : 'heart');
-    } else {
-      setCupTaps(next);
-      playSfx('click');
+  const finishShift = useCallback(
+    (ordersServed: number, perfectOrders: number, shiftMode: CafeMode) => {
+      clearTimers();
+      const result = recordCafeShift({ lovePointsEarned: 0, ordersServed });
+      const endMessage = cafe.endMessages.length > 0 ? pick(cafe.endMessages) : 'Shift done. 🤍';
+      phaseRef.current = 'summary';
+      setPhase('summary');
+      setPaused(false);
+      setSummary({
+        mode: shiftMode,
+        orders: ordersServed,
+        perfect: perfectOrders,
+        best: result.best,
+        newBest: result.newBest,
+        endMessage,
+      });
+      playSfx(ordersServed > 0 ? 'success' : 'soft');
+    },
+    [cafe.endMessages, clearTimers, playSfx, recordCafeShift],
+  );
+
+  const togglePause = useCallback(() => {
+    if (phaseRef.current !== 'playing') return;
+    if (feedbackRef.current || leavingRef.current) return;
+    setPaused((value) => {
+      const next = !value;
+      if (next) {
+        if (pourTimerRef.current !== null) {
+          window.clearTimeout(pourTimerRef.current);
+          pourTimerRef.current = null;
+        }
+        setPrepared((prev) => ({ ...prev, pouring: false }));
+      }
+      return next;
+    });
+    playSfx('soft');
+  }, [playSfx]);
+
+  // Timed shift countdown. Pausing stops the timer.
+  useEffect(() => {
+    if (phase !== 'playing' || mode !== 'timed' || paused) return;
+    const id = window.setInterval(() => {
+      setTimeLeft((value) => Math.max(0, value - 1));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [phase, mode, paused]);
+
+  useEffect(() => {
+    if (phase === 'playing' && mode === 'timed' && timeLeft <= 0) {
+      finishShift(servedRef.current, perfectRef.current, 'timed');
     }
+  }, [phase, mode, timeLeft, finishShift]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        if (phaseRef.current === 'playing' && !pausedRef.current) togglePause();
+        else if (phaseRef.current === 'playing' && pausedRef.current) togglePause();
+      }
+      if (event.key === 'p' || event.key === 'P') togglePause();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [togglePause]);
+
+  const resetPrepared = () => setPrepared(EMPTY_PREPARED);
+
+  const selectOrder = (orderId: string) => {
+    if (feedback || leaving || paused) return;
+    setSelectedId(orderId);
+    resetPrepared();
+    playSfx('soft');
   };
 
-  const handleTapSamosa = () => {
-    cancelAutoNext();
-    const isNew = discoverEgg('cafe-samosa');
-    setEggNote({ eggId: 'cafe-samosa', text: eggMessages['cafe-samosa'], isNew });
-    playSfx(isNew ? 'magic' : 'page');
+  const advanceAfter = (removedId: string) => {
+    const remaining = ordersRef.current.filter((order) => order.id !== removedId);
+    const filled = topUpQueue(remaining);
+    setOrders(filled);
+    const nextSelected = remaining[0]?.id ?? filled[0]?.id ?? null;
+    setSelectedId(nextSelected);
+    setFeedback(null);
+    setLeaving(null);
+    resetPrepared();
+  };
+
+  const serveOrder = () => {
+    if (phaseRef.current !== 'playing' || pausedRef.current || feedbackRef.current || leavingRef.current) return;
+    const order = ordersRef.current.find((item) => item.id === selectedIdRef.current) ?? ordersRef.current[0];
+    const p = preparedRef.current;
+    if (!order || !isPreparedReadyToServe(p) || !p.cup || !p.drink) return;
+
+    const evaluation = evaluateOrder(order, p);
+    const total = servedRef.current + 1;
+    const perfect = perfectRef.current + (evaluation.perfect ? 1 : 0);
+    servedRef.current = total;
+    perfectRef.current = perfect;
+    setServed(total);
+    setPerfectCount(perfect);
+    recordCafeOrder({
+      drink: p.drink,
+      ingredients: p.ingredients,
+      snacks: p.snacks,
+      isKrishna: false,
+      perfect: evaluation.perfect,
+      partial: evaluation.partial,
+      satisfaction: evaluation.satisfaction,
+      baseLovePoints: 0,
+    });
+
+    let remark = '';
+    if (order.isCouple) {
+      remark = order.after ?? (cafe.krishnaServed.length > 0 ? pick(cafe.krishnaServed) : 'Thank you, Pavii. 🤍');
+    } else if (evaluation.quality === 'perfect') {
+      remark = pick(cafe.remarksPerfect.length > 0 ? cafe.remarksPerfect : ['Perfect, thank you!']);
+    } else if (evaluation.quality === 'partial') {
+      remark = pick(cafe.remarksPartial.length > 0 ? cafe.remarksPartial : ['Almost right, thank you!']);
+    } else {
+      remark = pick(cafe.remarksWrong.length > 0 ? cafe.remarksWrong : ['That is not quite my order, but thank you!']);
+    }
+
+    const mood: AvatarMood = evaluation.quality === 'perfect' ? 'happy' : evaluation.quality === 'partial' ? 'neutral' : 'sad';
+    setFeedback({ orderId: order.id, quality: evaluation.quality, remark, mood });
+    setSelectedId(order.id);
+    if (order.isCouple) playSfx('heart');
+    else if (evaluation.perfect) playSfx('serve');
+    else playSfx('soft');
+
+    advanceTimerRef.current = window.setTimeout(() => {
+      advanceTimerRef.current = null;
+      advanceAfter(order.id);
+    }, 1500);
+  };
+
+  const rejectOrder = () => {
+    if (phaseRef.current !== 'playing' || pausedRef.current || feedbackRef.current || leavingRef.current) return;
+    const order = ordersRef.current.find((item) => item.id === selectedIdRef.current) ?? ordersRef.current[0];
+    if (!order) return;
+    const reactions = order.isCouple
+      ? cafeCustomers.coupleRejectReactions.length > 0
+        ? cafeCustomers.coupleRejectReactions
+        : ['Seriously? 😭 Both of us?!']
+      : cafeCustomers.rejectReactions.length > 0
+        ? cafeCustomers.rejectReactions
+        : ['Seriously? 😭'];
+    setLeaving({ orderId: order.id, reaction: pick(reactions) });
+    playSfx('hurt');
+    advanceTimerRef.current = window.setTimeout(() => {
+      advanceTimerRef.current = null;
+      advanceAfter(order.id);
+    }, 1100);
+  };
+
+  /** A round of friendly rejection keeps the same order card for the feedback. */
+  const leavingReaction = leaving && activeOrder && leaving.orderId === activeOrder.id ? leaving.reaction : null;
+
+  const feedbackForActive = feedback && activeOrder && feedback.orderId === activeOrder.id ? feedback : null;
+
+  const updatePrepared = (patch: Partial<PreparedOrder>) => {
+    if (feedback || leaving || paused) return;
+    setPrepared((prev) => ({ ...prev, ...patch }));
   };
 
   const chooseCup = (cup: CupId) => {
-    if (prepared.poured || prepared.pouring || feedback) return;
-    if (prepared.cup === cup) return;
-    setPrepared((prev) => ({ ...prev, cup }));
+    updatePrepared({ cup, poured: false });
     playSfx('click');
   };
 
   const chooseDrink = (drink: DrinkId) => {
-    if (prepared.poured || prepared.pouring || feedback) return;
-    if (prepared.drink === drink) return;
     const allowed = allowedAddIns(drink);
     setPrepared((prev) => ({
       ...prev,
       drink,
-      ingredients: sortAddIns(prev.ingredients.filter((item) => allowed.includes(item))),
+      ingredients: prev.ingredients.filter((item) => allowed.includes(item)),
+      poured: false,
     }));
     playSfx('click');
   };
 
   const toggleAddIn = (addIn: AddIn) => {
-    if (prepared.poured || prepared.pouring || feedback || !prepared.drink) return;
-    if (!allowedAddIns(prepared.drink).includes(addIn)) return;
     setPrepared((prev) => {
+      if (!allowedAddIns(prev.drink).includes(addIn)) return prev;
       const has = prev.ingredients.includes(addIn);
       return {
         ...prev,
-        ingredients: sortAddIns(has ? prev.ingredients.filter((item) => item !== addIn) : [...prev.ingredients, addIn]),
+        ingredients: has ? prev.ingredients.filter((item) => item !== addIn) : [...prev.ingredients, addIn],
+        poured: false,
       };
     });
     playSfx('click');
   };
 
-  const startPour = () => {
-    if (!prepared.cup || !prepared.drink || prepared.poured || prepared.pouring || feedback) return;
-    if (pourTimerRef.current !== null) window.clearTimeout(pourTimerRef.current);
+  const changeSnack = (kind: keyof CafeSnackOrder, delta: number) => {
+    setPrepared((prev) => ({
+      ...prev,
+      snacks: { ...prev.snacks, [kind]: Math.max(0, Math.min(3, prev.snacks[kind] + delta)) },
+      poured: false,
+    }));
+    playSfx('click');
+  };
+
+  const pour = () => {
+    if (feedback || leaving || paused) return;
+    if (!prepared.cup || !prepared.drink || prepared.poured || prepared.pouring) return;
     setPrepared((prev) => ({ ...prev, pouring: true }));
     playSfx('pour');
     pourTimerRef.current = window.setTimeout(() => {
       pourTimerRef.current = null;
-      setPrepared((prev) => (prev.pouring ? { ...prev, pouring: false, poured: true } : prev));
+      setPrepared((prev) => ({ ...prev, pouring: false, poured: true }));
       playSfx('soft');
-    }, POUR_MS);
+    }, 800);
   };
 
-  const resetCup = () => {
-    if (prepared.pouring || feedback) return;
-    setPrepared((prev) => ({ ...emptyPrepared(), snacks: { ...prev.snacks } }));
-    playSfx('page');
-  };
-
-  const changeSnack = (kind: 'samosa' | 'biscuit', delta: number) => {
-    if (feedback) return;
-    const current = prepared.snacks[kind];
-    const next = Math.max(0, Math.min(3, current + delta));
-    if (next === current) return;
-    setPrepared((prev) => ({ ...prev, snacks: { ...prev.snacks, [kind]: next } }));
-    playSfx('click');
-  };
-
-  const serveOrder = () => {
-    if (phaseRef.current !== 'playing' || pausedRef.current || feedbackRef.current || !order) return;
-    const p = preparedRef.current;
-    if (!isPreparedReadyToServe(p) || !p.cup || !p.drink) return;
-
-    const evaluation = evaluateOrder(order, p);
-    const remark = pickRemark(order, evaluation.quality, cafe, lastRemarkRef.current);
-    lastRemarkRef.current = remark;
-
-    const result = recordCafeOrder({
-      drink: p.drink,
-      ingredients: sortAddIns(p.ingredients),
-      snacks: { ...p.snacks },
-      isKrishna: order.isKrishna,
-      perfect: evaluation.perfect,
-      partial: evaluation.partial,
-      satisfaction: evaluation.satisfaction,
-      baseLovePoints: evaluation.baseLovePoints,
-    });
-
-    const current = shiftRef.current;
-    commitShift({
-      orders: current.orders + 1,
-      perfect: current.perfect + (evaluation.perfect ? 1 : 0),
-      krishna: current.krishna + (order.isKrishna ? 1 : 0),
-      lp: current.lp + result.lovePointsEarned,
-      challenges: [...current.challenges, ...result.completedChallenges.map((challenge) => challenge.id)],
-    });
-
-    const mood: AvatarMood = order.isKrishna
-      ? evaluation.perfect
-        ? 'happy'
-        : 'idle'
-      : evaluation.quality === 'perfect'
-        ? 'happy'
-        : evaluation.quality === 'partial'
-          ? 'neutral'
-          : 'sad';
-
-    const fb: FeedbackState = {
-      order,
-      quality: evaluation.quality,
-      satisfaction: evaluation.satisfaction,
-      earned: result.lovePointsEarned,
-      completedChallenges: result.completedChallenges.map((challenge) => ({
-        id: challenge.id,
-        label: challenge.label,
-        reward: challenge.reward,
-        icon: challenge.icon,
-      })),
-      remark,
-      mood,
-    };
-    feedbackRef.current = fb;
-    setFeedback(fb);
-    if (evaluation.perfect) setBurstKey((key) => key + 1);
-
-    if (evaluation.perfect) playSfx('success');
-    else if (order.isKrishna) playSfx('heart');
-    else playSfx('serve');
-
-    // Both modes move on to the next customer automatically.
-    cancelAutoNext();
-    autoNextRef.current = window.setTimeout(() => {
-      autoNextRef.current = null;
-      if (phaseRef.current === 'playing' && !pausedRef.current && feedbackRef.current && !usualSpotOpenRef.current) {
-        setFeedback(null);
-        feedbackRef.current = null;
-        setBurstKey(0);
-        openNextOrder();
-      }
-    }, AUTO_NEXT_MS);
-  };
-
-  /* Derived display values */
-  const isLocked = prepared.poured || prepared.pouring;
-  const addInsAllowed = allowedAddIns(prepared.drink);
   const readyToServe = isPreparedReadyToServe(prepared);
-  const canPour = Boolean(prepared.cup && prepared.drink && !prepared.poured && !prepared.pouring && !feedback);
-  const traySnacks = snacksListText(prepared.snacks);
-  const traySummary = `Cup: ${prepared.cup ? cupLabel(prepared.cup) : '—'} · Drink: ${
-    prepared.drink ? `${DRINK_LABELS[prepared.drink]}${prepared.poured ? ' (poured)' : ''}` : '—'
-  } · Add-ins: ${prepared.ingredients.length > 0 ? addInListText(prepared.ingredients) : 'none'} · Snacks: ${traySnacks}`;
+  const allowedNow = allowedAddIns(prepared.drink);
+  const timerText = `${Math.floor(timeLeft / 60)}:${String(timeLeft % 60).padStart(2, '0')}`;
+  const disabledPrep = Boolean(feedback || leaving || paused);
+  const toneButton = (selected: boolean) =>
+    `flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border-2 px-2 py-1.5 text-xs font-extrabold transition ${
+      selected ? 'border-tangerine bg-[#FFF0D4] text-ink shadow-soft' : 'border-brown/15 bg-[#FFFDF7] text-brown hover:border-tangerine/60'
+    } ${disabledPrep ? 'cursor-not-allowed opacity-50' : 'active:scale-95'}`;
 
-  let serveHelper = 'Everything is poured and ready. Serve it warm, with love. 🤍';
-  if (!prepared.cup && !prepared.drink) serveHelper = 'Choose a cup and a drink to begin.';
-  else if (!prepared.cup) serveHelper = 'Pick a cup for the drink.';
-  else if (!prepared.drink) serveHelper = 'Choose coffee or tea.';
-  else if (prepared.pouring) serveHelper = 'Pouring...';
-  else if (!prepared.poured) serveHelper = 'Pour the drink when you are ready.';
-  else if (!readyToServe) serveHelper = 'Your drink is almost ready.';
-
-  const optionClass = (selected: boolean, disabled = false): string =>
-    `flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border-2 px-2 py-1.5 text-[11px] font-extrabold leading-tight transition ${
-      selected
-        ? 'border-tangerine bg-[#FFF0D4] text-ink shadow-soft'
-        : 'border-brown/15 bg-[#FFFDF7] text-brown hover:border-tangerine/60'
-    } ${disabled ? 'cursor-not-allowed opacity-45 hover:border-brown/15' : 'active:scale-95'}`;
-
-  const addInChipClass = (selected: boolean, disabled: boolean): string =>
-    `flex min-h-[42px] items-center justify-center gap-1 rounded-xl border-2 px-1.5 py-1 text-[11px] font-extrabold leading-none transition ${
-      selected
-        ? 'border-tangerine bg-[#FFF0D4] text-ink shadow-soft'
-        : 'border-brown/15 bg-[#FFFDF7] text-brown hover:border-tangerine/60'
-    } ${disabled ? 'cursor-not-allowed opacity-40 hover:border-brown/15' : 'active:scale-95'}`;
-
-  const pourStatus = prepared.poured
-    ? `${prepared.drink ? DRINK_LABELS[prepared.drink] : 'Drink'} is poured and warm.`
-    : prepared.pouring
-      ? 'Pouring...'
-      : prepared.cup && prepared.drink
-        ? `Ready to pour your ${DRINK_LABELS[prepared.drink].toLowerCase()}.`
-        : 'Pick a cup and a drink, then pour here.';
-
-  const orderTag = order?.isKrishna ? `your ${people.hisRole}, at the usual spot` : order?.customer.tag ?? '';
-  const satisfactionHearts = feedback ? Math.round(feedback.satisfaction / 20) : 0;
-  const playing = phase === 'playing';
-
-  return (
-    <div>
+  /* ─────────────────────────── Ready screen ─────────────────────────── */
+  if (phase === 'ready') {
+    return (
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start">
-        {/* ───────────── Café frame ───────────── */}
         <div className="relative min-w-0 overflow-hidden rounded-[1.75rem] border-2 border-brown/20 bg-[#F9E7CD] shadow-lift">
-          {/* Café header */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-brown/15 bg-[#FFF8EC] px-3 py-2.5 sm:px-4">
-            <div className="flex items-center gap-2">
-              <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-brown/15 bg-[#FCE3C0]" aria-hidden="true">
-                <Glyph name="coffee" className="h-7 w-7" />
-              </span>
-              <div>
-                <p className="font-display text-base font-extrabold leading-none">Our Royal Café</p>
-                <p className="mt-0.5 text-[9px] font-extrabold uppercase tracking-wider text-brown/70">
-                  a cozy fictional corner
-                </p>
-              </div>
+          <div className="relative flex flex-col items-center gap-2 border-b border-brown/15 bg-gradient-to-b from-[#F8D8B0] via-[#F2C69B] to-[#DFAF80] px-4 py-7 text-center">
+            <div className="flex items-end gap-1" aria-hidden="true">
+              <CafeAvatar kind="krishna" mood="happy" className="h-16 w-16" />
+              <span className="mb-1 text-2xl">🤍</span>
+              <CafeAvatar kind="meera" mood="happy" className="h-16 w-16" />
             </div>
-            <span className="inline-flex items-center gap-1 rounded-full border border-brown/15 bg-cream/95 px-2.5 py-1 text-xs font-extrabold text-brown shadow-soft">
-              <Glyph name="heart" className="h-4 w-4" /> {state.lovePoints} Love Points
-            </span>
+            <p className="font-hand text-2xl leading-none text-burnt">{cafe.usualSpotLabel}</p>
+            <h2 className="font-display text-2xl font-extrabold leading-tight text-ink">Our Royal Café</h2>
+            <p className="max-w-md text-xs font-semibold leading-relaxed text-ink/80">
+              Friends drop in for coffee, tea and snacks. Sometimes two or three come together. {people.hisName}🤍 and {people.herName}🤍 always visit side by side.
+            </p>
           </div>
 
-          {/* Café scene + ready screen (only outside active gameplay) */}
-          {!playing && (
-            <>
-              <CafeScene
-                unlockedDecor={unlockedDecor}
-                cupTaps={cupTaps}
-                onTapCup={handleTapCup}
-                onTapSamosa={handleTapSamosa}
-                onTapUsualSpot={openUsualSpot}
-                usualSpotLabel={cafe.usualSpotLabel}
-              />
+          <div className="p-4">
+            <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Choose a café mode">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={mode === 'relaxed'}
+                onClick={() => {
+                  setMode('relaxed');
+                  playSfx('click');
+                }}
+                className={`rounded-2xl border-2 px-3 py-2.5 text-left transition active:scale-[0.98] ${
+                  mode === 'relaxed' ? 'border-tangerine bg-[#FCE7CA] text-ink shadow-soft' : 'border-brown/15 bg-cream/70 text-brown hover:border-tangerine/50'
+                }`}
+              >
+                <span className="block text-sm font-extrabold">Relaxed</span>
+                <span className="block text-[11px] font-bold opacity-80">No timer. Serve at your own pace.</span>
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={mode === 'timed'}
+                onClick={() => {
+                  setMode('timed');
+                  playSfx('click');
+                }}
+                className={`rounded-2xl border-2 px-3 py-2.5 text-left transition active:scale-[0.98] ${
+                  mode === 'timed' ? 'border-tangerine bg-[#FCE7CA] text-ink shadow-soft' : 'border-brown/15 bg-cream/70 text-brown hover:border-tangerine/50'
+                }`}
+              >
+                <span className="block text-sm font-extrabold">Timed</span>
+                <span className="block text-[11px] font-bold opacity-80">Three minutes. How many orders?</span>
+              </button>
+            </div>
 
-              {/* Little secret note (Easter eggs) */}
-              <AnimatePresence>
-                {eggNote && (
-                  <motion.div
-                    key="egg-note"
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: 'auto' }}
-                    exit={{ opacity: 0, height: 0 }}
-                    transition={{ duration: 0.22 }}
-                    className="overflow-hidden border-b border-tangerine/30 bg-[#FFF2DA]"
-                  >
-                    <div className="flex items-start gap-2 px-3 py-2.5 sm:px-4">
-                      <span className="mt-0.5 text-base" aria-hidden="true">
-                        ✨
-                      </span>
-                      <p className="flex-1 font-hand text-xl leading-snug text-ink" role="status">
-                        {eggNote.text}
-                        {eggNote.isNew && (
-                          <span className="ml-2 align-middle font-sans text-[10px] font-extrabold uppercase tracking-wider text-burnt">
-                            +5 Love Points
-                          </span>
-                        )}
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => setEggNote(null)}
-                        className="btn-ghost min-h-[40px] shrink-0 px-2.5 py-1 text-xs"
-                        aria-label="Close little secret message"
-                      >
-                        Close
-                      </button>
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </>
-          )}
+            <button type="button" onClick={() => startShift(mode)} className="btn-primary mt-3.5 w-full">
+              Open the café ☕
+            </button>
 
-          <div className="bg-[#FFF8EC]">
-            {/* ───────────── Ready to start ───────────── */}
-            {phase === 'ready' && (
-              <div className="p-3 sm:p-4">
-                <div className="paper-card rounded-[1.5rem] p-4 sm:p-5">
-                  <p className="font-hand text-2xl leading-none text-burnt">Your apron is waiting, madam. 🤍</p>
-                  <h2 className="mt-1 font-display text-[1.6rem] font-extrabold leading-tight sm:text-2xl">
-                    Ready for a shift, yen {people.nicknames.pavii}?
-                  </h2>
-                  <p className="mt-1.5 text-xs font-semibold leading-relaxed text-brown sm:text-sm">
-                    Take orders from our cute fictional regulars, make their drink just right, plate the snacks, and
-                    serve it with love. {people.hisName} may stop by for his usual.
-                  </p>
-
-                  <div className="mt-3 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Choose a shift mode">
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={mode === 'timed'}
-                      onClick={() => applyMode('timed')}
-                      className={`rounded-2xl border-2 px-3 py-2 text-left transition active:scale-[0.98] ${
-                        mode === 'timed'
-                          ? 'border-tangerine bg-[#FCE7CA] text-ink shadow-soft'
-                          : 'border-brown/15 bg-cream/70 text-brown hover:border-tangerine/50'
-                      }`}
-                    >
-                      <span className="block text-sm font-extrabold">Timed shift</span>
-                      <span className="block text-[11px] font-bold opacity-80">3 minutes · timer pauses while you read</span>
-                    </button>
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={mode === 'relaxed'}
-                      onClick={() => applyMode('relaxed')}
-                      className={`rounded-2xl border-2 px-3 py-2 text-left transition active:scale-[0.98] ${
-                        mode === 'relaxed'
-                          ? 'border-tangerine bg-[#FCE7CA] text-ink shadow-soft'
-                          : 'border-brown/15 bg-cream/70 text-brown hover:border-tangerine/50'
-                      }`}
-                    >
-                      <span className="block text-sm font-extrabold">Relaxed shift</span>
-                      <span className="block text-[11px] font-bold opacity-80">No timer · finish whenever you like</span>
-                    </button>
-                  </div>
-
-                  <ol className="mt-3 grid grid-cols-3 gap-1.5 text-[11px] font-extrabold text-brown">
-                    {['Pick cup & drink', 'Add add-ins', 'Pour', 'Add snacks', 'Serve', 'Next customer'].map((step, index) => (
-                      <li key={step} className="flex items-center gap-1.5 rounded-xl border border-brown/10 bg-cream/60 px-2 py-1.5">
-                        <span
-                          className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-tangerine text-[11px] font-extrabold text-ink"
-                          aria-hidden="true"
-                        >
-                          {index + 1}
-                        </span>
-                        <span className="text-ink">{step}</span>
-                      </li>
-                    ))}
-                  </ol>
-
-                  <button type="button" onClick={() => startShift(mode)} className="btn-primary mt-3.5 w-full" autoFocus>
-                    Start my shift ☕
-                  </button>
-                  {state.highScores.cafe > 0 && (
-                    <p className="mt-2 text-[11px] font-extrabold text-brown/80">
-                      Best shift: {state.highScores.cafe} Love Points
-                    </p>
-                  )}
-                  <p className="mt-2 text-[11px] font-semibold leading-relaxed text-brown/75">
-                    Everything you need for each order fits on one screen. A couple of little things in the café above can be tapped too.
-                  </p>
-                </div>
-              </div>
-            )}
-
-            {/* ───────────── Shift summary (outside gameplay) ───────────── */}
-            {phase === 'summary' && summary && (
-              <div className="p-3 sm:p-4">
-                <motion.div
-                  initial={{ opacity: 0, y: 12, scale: 0.98 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  transition={{ duration: 0.3 }}
-                  className="paper-card rounded-[1.5rem] p-4 text-center sm:p-5"
-                  role="region"
-                  aria-label="Shift summary"
-                >
-                  <p className="font-hand text-2xl leading-none text-burnt">
-                    {summary.newBest ? 'New best shift!' : summary.orders === 0 ? 'A quiet little shift' : 'Shift complete'}
-                  </p>
-                  <h2 className="mt-1 font-display text-[1.6rem] font-extrabold leading-tight sm:text-2xl">
-                    {summary.orders > 0
-                      ? `Semma work, yen ${people.nicknames.pavii}!`
-                      : `The café is ready when you are, yen ${people.nicknames.pavii}.`}
-                  </h2>
-                  <p className="mt-1.5 text-xs font-semibold leading-relaxed text-brown sm:text-sm">{summary.endMessage}</p>
-
-                  <div className="mt-3 flex items-end justify-center gap-2">
-                    <span className="font-display text-5xl font-extrabold leading-none text-ink sm:text-6xl">{summary.lp}</span>
-                    <span className="pb-1 text-xs font-extrabold uppercase tracking-wider text-brown">Love Points this shift</span>
-                  </div>
-
-                  <div className="mt-3 grid grid-cols-2 gap-1.5 text-[11px] font-extrabold text-brown sm:grid-cols-4">
-                    <span className="rounded-xl border border-brown/15 bg-cream/80 px-2 py-1.5">Orders {summary.orders}</span>
-                    <span className="rounded-xl border border-brown/15 bg-cream/80 px-2 py-1.5">Perfect {summary.perfect}</span>
-                    <span className="rounded-xl border border-brown/15 bg-cream/80 px-2 py-1.5">
-                      {people.hisName} served {summary.krishna}
-                    </span>
-                    <span className="rounded-xl border border-brown/15 bg-cream/80 px-2 py-1.5">Best shift {summary.best} LP</span>
-                  </div>
-
-                  <p className="mt-2.5 inline-flex items-center gap-1.5 rounded-full bg-[#FCE7CA] px-3.5 py-1.5 text-sm font-extrabold text-ink">
-                    <Glyph name="heart" className="h-4 w-4" /> +{summary.lp} Love Points
-                    <span className="text-[11px] font-bold text-brown">· {summary.mode === 'timed' ? 'Timed shift' : 'Relaxed shift'}</span>
-                  </p>
-
-                  {summary.challenges.length > 0 && (
-                    <p className="mt-2 text-[11px] font-extrabold text-brown">
-                      {summary.challenges.length} daily {summary.challenges.length === 1 ? 'challenge' : 'challenges'} completed this shift.
-                    </p>
-                  )}
-
-                  <div className="mt-4 flex flex-col gap-2">
-                    <button type="button" onClick={() => startShift(summary.mode)} className="btn-primary w-full" autoFocus>
-                      Start another shift ☕
-                    </button>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button type="button" onClick={goReady} className="btn-secondary w-full px-3">
-                        Change mode
-                      </button>
-                      <Link to="/village" className="btn-secondary w-full px-3">
-                        Back to our village
-                      </Link>
-                    </div>
-                  </div>
-                </motion.div>
-              </div>
+            <div className="mt-3 grid gap-2 rounded-2xl border border-brown/12 bg-cream/70 px-4 py-3 text-xs font-bold leading-relaxed text-brown sm:grid-cols-2">
+              <p><span className="text-ink">Prepare:</span> pick a cup and drink, add milk, sugar, cardamom or ginger, and snacks.</p>
+              <p><span className="text-ink">Serve:</span> tap Pour, then Serve. Each order moves on by itself.</p>
+              <p><span className="text-ink">Choose a customer:</span> tap any card in the queue to prepare that order.</p>
+              <p><span className="text-ink">Feeling playful?</span> Try “No food for you! 😂” — the customer leaves with a funny reaction.</p>
+            </div>
+            {cafe.usualSpotMessage && (
+              <p className="mt-3 text-center font-hand text-xl leading-snug text-brown">{cafe.usualSpotMessage}</p>
             )}
           </div>
         </div>
 
-        {/* ───────────── Sidebar: daily challenges, makeover and tips (outside gameplay) ───────────── */}
-        <aside className="min-w-0 space-y-3" aria-label="Café side notes">
-          <section className="paper-card rounded-[1.5rem] p-4" aria-labelledby="cafe-daily-title">
-            <h2 id="cafe-daily-title" className="font-display text-lg font-extrabold">
-              Today&apos;s little challenges
-            </h2>
-            <p className="mt-1 text-xs font-semibold leading-relaxed text-brown">
-              Fresh every day. Orders served today: {daily.orders}.
-            </p>
-            <ul className="mt-2.5 space-y-2.5">
-              {dailyChallenges.map((challenge) => {
-                const progress = challengeProgress(challenge, daily);
-                const done = daily.completed.includes(challenge.id) || progress >= challenge.target;
-                const percent = Math.round((progress / challenge.target) * 100);
-                return (
-                  <li key={challenge.id}>
-                    <div className="flex items-center justify-between gap-2 text-xs font-extrabold text-ink">
-                      <span className="flex min-w-0 items-center gap-1.5">
-                        <span aria-hidden="true">{challenge.icon}</span>
-                        <span className="leading-tight">{challenge.label}</span>
-                      </span>
-                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${done ? 'bg-[#DCEBCB] text-forest' : 'bg-cream text-burnt'}`}>
-                        {done ? 'Done ✓' : `+${challenge.reward} LP`}
-                      </span>
-                    </div>
-                    <p className="mt-0.5 text-[10px] font-bold text-brown/75">{challenge.blurb}</p>
-                    <div className="mt-1.5 flex items-center gap-2">
-                      <div
-                        className="h-2 flex-1 overflow-hidden rounded-full bg-brown/10"
-                        role="progressbar"
-                        aria-label={`${challenge.label}: ${progress} of ${challenge.target}`}
-                        aria-valuemin={0}
-                        aria-valuemax={challenge.target}
-                        aria-valuenow={progress}
-                      >
-                        <div
-                          className={`h-full rounded-full transition-[width] duration-500 ${done ? 'bg-olive' : 'bg-tangerine'}`}
-                          style={{ width: `${percent}%` }}
-                        />
-                      </div>
-                      <span className="w-8 text-right text-[10px] font-extrabold text-brown">
-                        {progress}/{challenge.target}
-                      </span>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-            <p className="mt-2.5 text-[11px] font-semibold leading-snug text-brown/80">
-              Challenges count what you make today, in any mode. Finished ones stay finished.
-            </p>
-          </section>
-
-          <details className="paper-card rounded-[1.5rem] p-4" aria-labelledby="cafe-makeover-title">
-            <summary className="flex cursor-pointer list-none items-center justify-between gap-2">
-              <h2 id="cafe-makeover-title" className="font-display text-lg font-extrabold">
-                Café makeover
-              </h2>
-              <span className="text-xs font-extrabold text-burnt">{unlockedDecor.length}/{CAFE_DECOR.length} ✨</span>
-            </summary>
-            <p className="mt-1 text-xs font-semibold leading-relaxed text-brown">
-              Little touches that quietly appear in the café as your Love Points grow.
-            </p>
-            <ul className="mt-2.5 space-y-1.5">
-              {CAFE_DECOR.map((item) => {
-                const unlocked = state.lovePoints >= item.unlockLp;
-                return (
-                  <li
-                    key={item.id}
-                    className={`flex items-center justify-between gap-2 rounded-2xl border px-2.5 py-2 ${
-                      unlocked ? 'border-tangerine/40 bg-[#FFF2DA]' : 'border-brown/10 bg-cream/50'
-                    }`}
-                  >
-                    <span className="flex min-w-0 items-start gap-1.5">
-                      <span className="text-base leading-none" aria-hidden="true">
-                        {item.icon}
-                      </span>
-                      <span className="min-w-0">
-                        <span className={`block text-xs font-extrabold leading-tight ${unlocked ? 'text-ink' : 'text-brown/80'}`}>
-                          {item.title}
-                        </span>
-                        <span className="block text-[10px] font-semibold leading-snug text-brown/75">{item.blurb}</span>
-                      </span>
-                    </span>
-                    <span
-                      className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
-                        unlocked ? 'bg-tangerine/30 text-ink' : 'bg-brown/10 text-brown'
-                      }`}
-                    >
-                      {unlocked ? 'In the café' : `${item.unlockLp} LP`}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-            <p className="mt-2.5 text-[11px] font-semibold leading-snug text-brown/80">
-              Love Points come from every order. Nothing here costs money.
-            </p>
-          </details>
-
-          <details className="paper-card rounded-[1.5rem] p-4" aria-labelledby="cafe-tips-title">
-            <summary className="flex cursor-pointer list-none items-center justify-between gap-2">
-              <h2 id="cafe-tips-title" className="font-display text-lg font-extrabold">
-                How to make it just right
-              </h2>
-              <span className="text-xs font-extrabold text-burnt">Tips</span>
-            </summary>
-            <ul className="mt-2 space-y-1.5 text-xs font-bold leading-relaxed text-brown">
-              <li><span className="text-ink">Perfect order:</span> exact cup, drink, add-ins and snacks — +20 LP (+10 {people.hisName} bonus).</li>
-              <li><span className="text-ink">Almost right:</span> right drink, something small different — +10 LP.</li>
-              <li><span className="text-ink">Wrong order:</span> different drink — +5 LP, and the customer still leaves kindly.</li>
-              <li><span className="text-ink">P</span> pauses the shift. <span className="text-ink">Esc</span> closes a pop-up or resumes.</li>
-              <li>Coffee takes milk and sugar. Tea can also take cardamom and ginger.</li>
-            </ul>
-          </details>
+        <aside className="paper-card rounded-[1.6rem] p-4 sm:p-5">
+          <h3 className="font-display text-lg font-extrabold">Who visits our café?</h3>
+          <p className="mt-1.5 text-xs font-semibold leading-relaxed text-brown">
+            Our friends drop by for a cup and a snack. Sometimes they come alone, sometimes two or three together.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {cafeCustomers.friends.map((name) => (
+              <span key={name} className="rounded-full border border-brown/15 bg-cream/85 px-2.5 py-1 text-[11px] font-extrabold text-ink">
+                {name}
+              </span>
+            ))}
+          </div>
+          <p className="mt-3 rounded-2xl border border-tangerine/35 bg-[#FFF0D4] px-3 py-2 text-xs font-extrabold text-ink">
+            {cafeCustomers.couple.first} &amp; {cafeCustomers.couple.second} always come together. 🤍
+          </p>
         </aside>
       </div>
+    );
+  }
 
-      {/* ───────────── Active gameplay: fixed, single-screen café stage ───────────── */}
-      {playing && order && (
-        <div
-          className="fixed inset-0 z-[80] flex flex-col bg-[#F9E7CD]"
-          role="region"
-          aria-label="Royal Café gameplay"
-        >
-          {/* Compact HUD */}
-          <div className="safe-top flex shrink-0 items-center justify-between gap-1.5 border-b border-brown/15 bg-[#FFF8EC] px-2 pb-2">
-            <button
-              type="button"
-              onClick={goReady}
-              className="inline-flex h-10 min-w-[44px] items-center justify-center gap-1 rounded-full border border-brown/15 bg-cream/95 px-2.5 text-xs font-extrabold text-brown shadow-soft transition active:scale-95"
-              aria-label="Exit shift and return to the café"
-            >
-              ← <span className="hidden min-[380px]:inline">Exit</span>
-            </button>
-            <div className="flex min-w-0 items-center gap-1.5">
-              <span className="inline-flex items-center gap-1 rounded-full border border-brown/15 bg-cream/95 px-2.5 py-1 text-[11px] font-extrabold text-ink shadow-soft whitespace-nowrap">
-                Orders {shift.orders}
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-full border border-brown/15 bg-cream/95 px-2.5 py-1 text-[11px] font-extrabold text-brown shadow-soft whitespace-nowrap">
-                +{shift.lp} LP
-              </span>
-              {mode === 'timed' ? (
-                <span
-                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-extrabold shadow-soft whitespace-nowrap ${
-                    timeLeft <= 20
-                      ? 'border-[#C45B4A]/50 bg-[#FBE4DF] text-[#964538]'
-                      : 'border-brown/15 bg-cream/95 text-ink'
-                  }`}
-                  aria-label={`Time left: ${formatClock(Math.ceil(timeLeft))}`}
-                >
-                  ⏱ {formatClock(Math.ceil(timeLeft))}
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 rounded-full border border-brown/15 bg-cream/95 px-2.5 py-1 text-[11px] font-extrabold text-brown shadow-soft whitespace-nowrap">
-                  🌿 Relaxed
-                </span>
-              )}
+  /* ─────────────────────────── Summary ─────────────────────────── */
+  if (phase === 'summary' && summary) {
+    return (
+      <div className="fixed inset-0 z-[80] flex items-center justify-center overflow-y-auto bg-[#F9E7CD] p-4">
+        <div className="paper-card w-full max-w-sm rounded-[1.8rem] p-5 text-center shadow-lift">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#FCE3C0] text-3xl" aria-hidden="true">☕</div>
+          <p className="mt-2 font-hand text-2xl leading-none text-burnt">
+            {summary.mode === 'timed' ? "Time's up!" : 'Shift done!'}
+          </p>
+          <h2 className="mt-1 font-display text-2xl font-extrabold leading-tight">Your café shift</h2>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <div className="rounded-2xl border border-brown/15 bg-cream/80 px-3 py-2">
+              <p className="font-display text-3xl font-extrabold leading-none text-ink">{summary.orders}</p>
+              <p className="mt-1 text-[10px] font-extrabold uppercase tracking-wider text-brown">Orders served</p>
             </div>
-            <button
-              type="button"
-              onClick={togglePause}
-              disabled={feedback !== null || prepared.pouring}
-              className="inline-flex h-10 min-w-[44px] items-center justify-center rounded-full border border-brown/15 bg-cream/95 px-2.5 text-sm font-extrabold text-brown shadow-soft transition hover:bg-cream active:scale-95 disabled:cursor-not-allowed disabled:opacity-45"
-              aria-label={paused ? 'Resume shift' : 'Pause shift (P)'}
-            >
-              {paused ? '▶' : '❚❚'}
-            </button>
+            <div className="rounded-2xl border border-brown/15 bg-cream/80 px-3 py-2">
+              <p className="font-display text-3xl font-extrabold leading-none text-ink">{summary.perfect}</p>
+              <p className="mt-1 text-[10px] font-extrabold uppercase tracking-wider text-brown">Perfect orders</p>
+            </div>
           </div>
+          <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-[#FCE7CA] px-3.5 py-1.5 text-xs font-extrabold text-ink">
+            Best shift: {summary.best} {summary.best === 1 ? 'order' : 'orders'}
+            {summary.newBest && <span className="text-burnt">· New best!</span>}
+          </p>
+          <p className="mt-3 font-hand text-[1.5rem] leading-snug text-ink">{summary.endMessage}</p>
+          <div className="mt-4 flex flex-col gap-2">
+            <button type="button" onClick={() => startShift(summary.mode)} className="btn-primary w-full" autoFocus>
+              Play again ↺
+            </button>
+            <Link to="/village" onClick={() => playSfx('click')} className="btn-secondary w-full">
+              Return to Village
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
-          <ConfettiBurst burstKey={burstKey} className="z-30" />
+  /* ─────────────────────────── Playing ─────────────────────────── */
+  return (
+    <div className="fixed inset-0 z-[80] flex flex-col bg-[#F9E7CD]">
+      {/* HUD */}
+      <div className="safe-top flex shrink-0 items-center justify-between gap-1.5 border-b border-brown/15 bg-[#FFF8EC] px-2 pb-2">
+        <Link
+          to="/village"
+          onClick={() => playSfx('click')}
+          className="inline-flex h-10 min-w-[44px] items-center justify-center gap-1 rounded-full border border-brown/15 bg-cream/95 px-2.5 text-xs font-extrabold text-brown shadow-soft transition active:scale-95"
+          aria-label="Exit to the village"
+        >
+          ← <span className="hidden min-[380px]:inline">Exit</span>
+        </Link>
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span className="whitespace-nowrap rounded-full border border-brown/15 bg-cream/95 px-2.5 py-1 text-[11px] font-extrabold text-ink shadow-soft">
+            {mode === 'relaxed' ? '🌿 Relaxed' : `⏱ ${timerText}`}
+          </span>
+          <span className="whitespace-nowrap rounded-full border border-brown/15 bg-cream/95 px-2.5 py-1 text-[11px] font-extrabold text-brown shadow-soft">
+            ☕ {served}
+          </span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={togglePause}
+            className="inline-flex h-10 min-w-[44px] items-center justify-center rounded-full border border-brown/15 bg-cream/95 px-2.5 text-sm font-extrabold text-brown shadow-soft transition active:scale-95"
+            aria-label={paused ? 'Resume shift' : 'Pause shift'}
+          >
+            {paused ? '▶' : '❚❚'}
+          </button>
+          <button
+            type="button"
+            onClick={() => startShift(mode)}
+            className="inline-flex h-10 min-w-[44px] items-center justify-center rounded-full border border-brown/15 bg-cream/95 px-2.5 text-sm font-extrabold text-brown shadow-soft transition active:scale-95"
+            aria-label="Restart shift"
+          >
+            ↺
+          </button>
+        </div>
+      </div>
 
-          {/* Single-screen play area */}
-          <div className="relative flex min-h-0 flex-1 flex-col">
-            <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-1.5 overflow-y-auto overscroll-contain p-2 sm:gap-2 sm:p-3">
-              {/* Current customer + spoken order (always visible) */}
-              <motion.section
+      <div className="relative flex min-h-0 flex-1 flex-col gap-1.5 overflow-hidden p-2 sm:gap-2 sm:p-3">
+        {/* Customer queue: single friends, small groups, and the couple together */}
+        <div className="no-scrollbar flex shrink-0 gap-1.5 overflow-x-auto pb-0.5 sm:gap-2" role="listbox" aria-label="Customers waiting">
+          {orders.map((order) => {
+            const isActive = activeOrder?.id === order.id;
+            const isLeaving = leaving?.orderId === order.id;
+            const isFeedback = feedback?.orderId === order.id;
+            const mood: AvatarMood = isFeedback && feedback ? feedback.mood : isLeaving ? 'sad' : isActive ? 'idle' : 'idle';
+            return (
+              <button
                 key={order.id}
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.2 }}
-                className="paper-card flex shrink-0 items-start gap-2 rounded-2xl p-2 sm:gap-2.5"
-                aria-label="Current customer and order"
+                type="button"
+                role="option"
+                aria-selected={isActive}
+                onClick={() => selectOrder(order.id)}
+                className={`relative flex min-h-[64px] shrink-0 items-center gap-1.5 rounded-2xl border-2 px-2 py-1.5 text-left shadow-soft transition ${
+                  isActive ? 'border-tangerine bg-[#FFF4E1]' : 'border-brown/15 bg-[#FFFDF7] hover:border-tangerine/50'
+                } ${isLeaving ? 'cafe-leave' : ''}`}
+                style={{ minWidth: order.isCouple ? 150 : 112 }}
+                aria-label={`${order.isCouple ? `${order.customer.name} and ${order.partnerName ?? ''} together` : order.customer.name}${isActive ? ', selected' : ', tap to select'}`}
               >
-                <div
-                  className={`relative shrink-0 rounded-xl border-2 p-0.5 ${
-                    order.isKrishna ? 'border-tangerine bg-[#FFF0D4]' : 'border-brown/15 bg-cream/70'
-                  }`}
-                >
-                  <CafeAvatar
-                    kind={order.customer.avatar}
-                    mood={feedback ? feedback.mood : 'idle'}
-                    className="h-11 w-11 sm:h-12 sm:w-12"
-                  />
-                  {order.isKrishna && (
-                    <span className="absolute -right-2 -top-2 rounded-full bg-tangerine px-1.5 py-0.5 text-[8px] font-extrabold text-ink shadow-soft">
-                      {people.hisRole}
+                <span className={`flex shrink-0 items-center ${order.isCouple ? '-space-x-3' : ''}`}>
+                  <CafeAvatar kind={order.customer.avatar} mood={mood} className="h-10 w-10" />
+                  {order.isCouple && (
+                    <>
+                      <CafeAvatar kind="meera" mood={mood} className="h-10 w-10" />
+                    </>
+                  )}
+                </span>
+                <span className="min-w-0">
+                  <span className="block truncate text-[11px] font-extrabold leading-tight text-ink">
+                    {order.isCouple ? `${order.customer.name}` : order.customer.name}
+                  </span>
+                  {order.isCouple && (
+                    <span className="block truncate text-[11px] font-extrabold leading-tight text-ink">
+                      &amp; {order.partnerName} <span aria-hidden="true">🤍</span>
                     </span>
                   )}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-baseline gap-x-2">
-                    <h3 className="font-display text-[15px] font-extrabold leading-tight">{order.customer.name}</h3>
-                    <span className="text-[10px] font-bold leading-tight text-brown/80">{orderTag}</span>
-                  </div>
-                  <p
-                    className={`mt-1 rounded-xl rounded-tl-sm border px-2.5 py-1.5 text-[12px] font-bold leading-snug text-ink sm:text-[13px] ${
-                      feedback && feedback.quality === 'perfect' ? 'border-forest/25 bg-[#EEF3E7]' : 'border-brown/15 bg-cream/80'
-                    }`}
-                  >
-                    <span className="text-brown/60" aria-hidden="true">“</span>
-                    {feedback ? feedback.remark : order.line}
-                    <span className="text-brown/60" aria-hidden="true">”</span>
-                  </p>
-                </div>
-              </motion.section>
+                  <span className="block truncate text-[9px] font-bold leading-tight text-brown/80">
+                    {isLeaving ? 'Leaving…' : order.isCouple ? 'Together at the usual spot' : `${DRINK_LABELS[order.drink]} · ${cupLabel(order.cup)}`}
+                  </span>
+                </span>
+                {order.isCouple && (
+                  <span className="cafe-heart-pop pointer-events-none absolute -right-1 -top-2 text-base" aria-hidden="true">🤍</span>
+                )}
+              </button>
+            );
+          })}
+        </div>
 
-              {!feedback && (
-                <>
-                  {/* Order slip — stays visible during all preparation */}
-                  <div className="shrink-0 rounded-2xl border border-dashed border-brown/25 bg-[#FFFDF7] px-2 py-1.5" aria-label="Order slip">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="text-[9px] font-extrabold uppercase tracking-wider text-burnt">Order slip · #{shift.orders + 1}</p>
-                      <p className="truncate text-[10px] font-bold text-brown/65" role="status" aria-live="polite">
-                        {serveHelper}
-                      </p>
-                    </div>
-                    <dl className="mt-1 grid grid-cols-4 gap-1.5">
-                      {[
-                        { label: 'Cup', value: cupLabel(order.cup) },
-                        { label: 'Drink', value: DRINK_LABELS[order.drink] },
-                        { label: 'Add-ins', value: addInListText(order.ingredients) },
-                        { label: 'Snacks', value: snacksListText(order.snacks) },
-                      ].map((item) => (
-                        <div key={item.label} className="min-w-0 rounded-lg bg-cream/80 px-1.5 py-1">
-                          <dt className="text-[8px] font-extrabold uppercase tracking-wider text-brown/70">{item.label}</dt>
-                          <dd className="text-[11px] font-extrabold leading-tight text-ink">{item.value}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                  </div>
+        {/* Active order */}
+        {activeOrder && (
+          <motion.section
+            key={activeOrder.id}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            className={`shrink-0 rounded-2xl border-2 p-2 shadow-soft ${
+              activeOrder.isCouple ? 'border-tangerine/70 bg-[#FFF7E6]' : 'border-brown/15 bg-[#FFF8EC]'
+            }`}
+            aria-label="Selected customer order"
+          >
+            <div className="flex items-start gap-2">
+              <div className="min-w-0 flex-1">
+                <p className="text-[10px] font-extrabold uppercase tracking-wider text-burnt">
+                  {activeOrder.isCouple ? 'Together at the usual spot 🤍' : `Order #${served + 1}`}
+                </p>
+                <p className="truncate font-display text-sm font-extrabold leading-tight text-ink">
+                  {activeOrder.isCouple ? `${activeOrder.customer.name} & ${activeOrder.partnerName}` : activeOrder.customer.name}
+                </p>
+                <p className="mt-0.5 font-hand text-[1.05rem] leading-tight text-ink sm:text-[1.15rem]">
+                  {feedbackForActive ? feedbackForActive.remark : leavingReaction ? leavingReaction : activeOrder.line}
+                </p>
+              </div>
+              <div className="w-[8.5rem] shrink-0 rounded-xl border border-dashed border-brown/25 bg-[#FFFDF7] px-2 py-1 text-[10px] font-bold leading-snug text-brown sm:w-[10rem]">
+                <p className="text-[9px] font-extrabold uppercase tracking-wider text-burnt">Order slip</p>
+                <p><span className="text-ink">Cup:</span> {cupLabel(activeOrder.cup)}</p>
+                <p><span className="text-ink">Drink:</span> {DRINK_LABELS[activeOrder.drink]}</p>
+                <p><span className="text-ink">Add-ins:</span> {addInListText(activeOrder.ingredients)}</p>
+                <p><span className="text-ink">Snacks:</span> {snacksListText(activeOrder.snacks)}</p>
+              </div>
+            </div>
+            {feedbackForActive && (
+              <p className={`mt-1 inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${
+                feedbackForActive.quality === 'perfect' ? 'bg-[#DCEBCB] text-forest' : feedbackForActive.quality === 'partial' ? 'bg-[#FCE7CA] text-ink' : 'bg-[#FBE4DF] text-[#964538]'
+              }`} role="status">
+                {QUALITY_LABEL[feedbackForActive.quality]}
+              </p>
+            )}
+          </motion.section>
+        )}
 
-                  {/* Cup & drink selection + drink preview */}
-                  <div className="flex shrink-0 items-stretch gap-2">
-                    <div
-                      className="relative flex w-[86px] shrink-0 items-end justify-center overflow-hidden rounded-2xl border border-brown/15 bg-gradient-to-b from-[#FFF7E8] to-[#F4DFC0] px-1 pb-1"
-                      aria-label={`Drink preview: ${pourStatus}`}
-                    >
-                      {prepared.poured && prepared.drink && (
-                        <span className="pointer-events-none absolute inset-x-0 top-1 flex justify-center gap-1.5" aria-hidden="true">
-                          {[0, 1, 2].map((steam) => (
-                            <span
-                              key={steam}
-                              className="animate-steam h-4 w-1 rounded-full bg-white/85"
-                              style={{ animationDelay: `${steam * 0.45}s` }}
-                            />
-                          ))}
-                        </span>
-                      )}
-                      {prepared.pouring && (
-                        <span
-                          className="cafe-pour-stream pointer-events-none absolute left-1/2 top-0 h-6 w-1.5 -translate-x-1/2 rounded-full bg-gradient-to-b from-[#A9744C] to-[#6B4026]"
-                          aria-hidden="true"
-                        />
-                      )}
-                      <CupArt cup={prepared.cup} drink={prepared.drink} filled={prepared.poured} className="relative h-[62px] w-[58px]" />
-                    </div>
-
-                    <div className="min-w-0 flex-1 space-y-1.5">
-                      <div className="flex gap-1.5" role="group" aria-label="Pick a cup">
-                        {CUP_OPTIONS.map((option) => (
-                          <button
-                            key={option.id}
-                            type="button"
-                            aria-pressed={prepared.cup === option.id}
-                            aria-label={`Cup: ${option.label}`}
-                            disabled={isLocked}
-                            onClick={() => chooseCup(option.id)}
-                            className={optionClass(prepared.cup === option.id, isLocked)}
-                          >
-                            <CupArt cup={option.id} drink={null} className="h-7 w-7 shrink-0" />
-                            <span>{option.label.replace(' cup', '')}</span>
-                          </button>
-                        ))}
-                      </div>
-                      <div className="flex gap-1.5" role="group" aria-label="Choose coffee or tea">
-                        {(['coffee', 'tea'] as DrinkId[]).map((drink) => (
-                          <button
-                            key={drink}
-                            type="button"
-                            aria-pressed={prepared.drink === drink}
-                            disabled={isLocked}
-                            onClick={() => chooseDrink(drink)}
-                            className={optionClass(prepared.drink === drink, isLocked)}
-                          >
-                            <Glyph name={drink} className="h-6 w-6 shrink-0" />
-                            <span>{DRINK_LABELS[drink]}</span>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Add-ins tray */}
-                  <div className="shrink-0 rounded-2xl border border-brown/15 bg-cream/70 p-1.5" role="group" aria-label="Add-ins">
-                    <div className="grid grid-cols-4 gap-1.5">
-                      {ADDIN_ORDER.map((addIn) => {
-                        const allowedHere = addInsAllowed.includes(addIn);
-                        const disabled = isLocked || !prepared.drink || !allowedHere;
-                        const selected = prepared.ingredients.includes(addIn);
-                        const hint = !prepared.drink
-                          ? 'Pick coffee or tea first.'
-                          : !allowedHere
-                            ? `${ADDIN_LABELS[addIn]} is for tea.`
-                            : isLocked
-                              ? 'The drink is already made. Empty the cup to change it.'
-                              : `Add or remove ${ADDIN_LABELS[addIn].toLowerCase()}`;
-                        return (
-                          <button
-                            key={addIn}
-                            type="button"
-                            aria-pressed={selected}
-                            disabled={disabled}
-                            onClick={() => toggleAddIn(addIn)}
-                            title={hint}
-                            className={addInChipClass(selected, disabled)}
-                          >
-                            <span aria-hidden="true">{ADDIN_EMOJI[addIn]}</span>
-                            <span>{ADDIN_LABELS[addIn]}</span>
-                            {selected && <span aria-hidden="true">✓</span>}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Snacks and pour */}
-                  <div className="flex shrink-0 items-stretch gap-2">
-                    <div className="flex min-w-0 flex-1 flex-col justify-center gap-1.5 rounded-2xl border border-brown/15 bg-cream/70 p-1.5" role="group" aria-label="Snacks">
-                      {(
-                        [
-                          { kind: 'samosa' as const, label: 'Samosa', plural: 'samosas' },
-                          { kind: 'biscuit' as const, label: 'Biscuit', plural: 'biscuits' },
-                        ]
-                      ).map(({ kind, label, plural }) => {
-                        const count = prepared.snacks[kind];
-                        return (
-                          <div key={kind} className="flex items-center justify-between gap-1 rounded-xl border border-brown/10 bg-[#FFFDF7] px-1.5 py-0.5">
-                            <span className="flex items-center gap-1 text-[11px] font-extrabold text-ink">
-                              {kind === 'samosa' ? (
-                                <Glyph name="samosa" className="h-7 w-7 shrink-0" />
-                              ) : (
-                                <BiscuitArt className="h-7 w-7 shrink-0" />
-                              )}
-                              {label}
-                            </span>
-                            <span className="flex items-center gap-0.5">
-                              <button
-                                type="button"
-                                onClick={() => changeSnack(kind, -1)}
-                                disabled={count <= 0}
-                                className="inline-flex h-10 w-10 items-center justify-center rounded-full border-2 border-brown/20 bg-cream text-lg font-extrabold leading-none text-brown transition hover:border-tangerine active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
-                                aria-label={`Remove one ${label.toLowerCase()}`}
-                              >
-                                −
-                              </button>
-                              <span
-                                className="w-5 text-center text-sm font-extrabold text-ink"
-                                aria-live="polite"
-                                aria-label={`${count} ${count === 1 ? label.toLowerCase() : plural} selected`}
-                              >
-                                {count}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => changeSnack(kind, 1)}
-                                disabled={count >= 3}
-                                className="inline-flex h-10 w-10 items-center justify-center rounded-full border-2 border-brown/20 bg-cream text-lg font-extrabold leading-none text-brown transition hover:border-tangerine active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
-                                aria-label={`Add one ${label.toLowerCase()}`}
-                              >
-                                +
-                              </button>
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    <div className="flex w-[38%] max-w-[168px] shrink-0 flex-col justify-center gap-1.5 rounded-2xl border border-brown/15 bg-cream/70 p-1.5">
-                      <button
-                        type="button"
-                        onClick={startPour}
-                        disabled={!canPour}
-                        className="btn-primary min-h-[44px] w-full px-2 py-2 text-xs"
-                      >
-                        {prepared.poured
-                          ? 'Poured ✓'
-                          : prepared.pouring
-                            ? 'Pouring...'
-                            : prepared.drink
-                              ? `Pour the ${DRINK_LABELS[prepared.drink].toLowerCase()}`
-                              : 'Pour'}
-                      </button>
-                      {(prepared.cup || prepared.drink || prepared.poured) && (
-                        <button
-                          type="button"
-                          onClick={resetCup}
-                          disabled={prepared.pouring}
-                          className="btn-ghost min-h-[36px] w-full px-1 py-1 text-[11px] underline decoration-brown/40 underline-offset-2 disabled:opacity-40"
-                        >
-                          Empty cup &amp; start over
-                        </button>
-                      )}
-                      {!prepared.cup && !prepared.drink && (
-                        <p className="text-center text-[10px] font-bold leading-snug text-brown/75">1. Cup · 2. Drink · 3. Pour</p>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Order preview and serve button */}
-                  <div className="flex shrink-0 flex-col gap-1.5 rounded-2xl border-2 border-tangerine/35 bg-[#FFF2DA] px-2.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-                    <div className="min-w-0 text-[11px] font-bold leading-snug text-brown">
-                      <p className="text-[9px] font-extrabold uppercase tracking-wider text-burnt">
-                        Step 6 · On {people.nicknames.pavii}&apos;s tray
-                      </p>
-                      <p className="mt-0.5 text-ink">{traySummary}</p>
-                      <p className="mt-0.5 text-[10px] text-brown/85" role="status" aria-live="polite">
-                        {readyToServe ? 'Everything is poured and ready. Serve it warm, with love. 🤍' : serveHelper}
-                      </p>
-                    </div>
+        {/* Preparation area */}
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-2xl border border-brown/15 bg-[#FFF8EC]/90 p-2">
+          <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_8.5rem]">
+            <div className="grid gap-1.5">
+              {/* Cup + drink */}
+              <div className="grid grid-cols-2 gap-1.5">
+                {CUP_OPTIONS.map((option) => (
+                  <button key={option.id} type="button" disabled={disabledPrep} onClick={() => chooseCup(option.id)} aria-label={option.label} aria-pressed={prepared.cup === option.id} className={toneButton(prepared.cup === option.id)}>
+                    <span className="h-5 w-5 overflow-hidden rounded-full border border-brown/25" style={{ backgroundColor: option.color }} aria-hidden="true" />
+                    {option.label.split(' ')[0]}
+                  </button>
+                ))}
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {(['coffee', 'tea'] as DrinkId[]).map((drink) => (
+                  <button key={drink} type="button" disabled={disabledPrep} onClick={() => chooseDrink(drink)} aria-label={DRINK_LABELS[drink]} aria-pressed={prepared.drink === drink} className={toneButton(prepared.drink === drink)}>
+                    <span aria-hidden="true">{drink === 'coffee' ? '☕' : '🍵'}</span> {DRINK_LABELS[drink]}
+                  </button>
+                ))}
+              </div>
+              {/* Add-ins */}
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Add-ins">
+                {ADDIN_ORDER.map((addIn) => {
+                  const allowed = allowedNow.includes(addIn);
+                  const selected = prepared.ingredients.includes(addIn);
+                  return (
                     <button
+                      key={addIn}
                       type="button"
-                      onClick={serveOrder}
-                      disabled={!readyToServe}
-                      className="btn-primary min-h-[48px] w-full shrink-0 px-5 py-2.5 text-sm sm:w-auto"
+                      disabled={disabledPrep || !allowed}
+                      onClick={() => toggleAddIn(addIn)}
+                      aria-pressed={selected}
+                      className={`min-h-[40px] flex-1 rounded-xl border-2 px-1.5 py-1 text-[11px] font-extrabold transition ${
+                        selected ? 'border-tangerine bg-[#FFF0D4] text-ink' : 'border-brown/15 bg-[#FFFDF7] text-brown'
+                      } ${!allowed ? 'cursor-not-allowed opacity-35' : disabledPrep ? 'opacity-50' : 'active:scale-95'}`}
                     >
-                      Serve this order 🤍
+                      <span aria-hidden="true">{ADDIN_EMOJI[addIn]}</span> {ADDIN_LABELS[addIn]}
                     </button>
-                  </div>
-                </>
-              )}
-
-              {/* Feedback after serving */}
-              {feedback && (
-                <motion.div
-                  key={`${feedback.order.id}-feedback`}
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.22 }}
-                  className="paper-card shrink-0 rounded-2xl p-3"
-                  role="status"
-                  aria-live="polite"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className={`rounded-full px-3 py-1 text-xs font-extrabold ${QUALITY_BADGE[feedback.quality]}`}>
-                      {qualityLabel(feedback.quality)}
-                    </span>
-                    <span
-                      className="inline-flex items-center gap-0.5 text-sm"
-                      aria-label={`Customer satisfaction ${feedback.satisfaction} percent`}
-                    >
-                      {[0, 1, 2, 3, 4].map((heart) => (
-                        <span key={heart} className={heart < satisfactionHearts ? '' : 'opacity-25 grayscale'} aria-hidden="true">
-                          💛
-                        </span>
-                      ))}
-                      <span className="ml-1 text-[11px] font-extrabold text-brown">{feedback.satisfaction}%</span>
+                  );
+                })}
+              </div>
+              {/* Snacks */}
+              <div className="grid grid-cols-2 gap-1.5">
+                {([
+                  { kind: 'samosa' as const, label: 'Samosa', icon: '🥟' },
+                  { kind: 'biscuit' as const, label: 'Biscuit', icon: '🍪' },
+                ]).map((item) => (
+                  <div key={item.kind} className="flex min-h-[44px] items-center justify-between rounded-xl border-2 border-brown/15 bg-[#FFFDF7] px-2 py-1 text-[11px] font-extrabold text-ink">
+                    <span><span aria-hidden="true">{item.icon}</span> {item.label}</span>
+                    <span className="flex items-center gap-1">
+                      <button type="button" disabled={disabledPrep} onClick={() => changeSnack(item.kind, -1)} className="flex h-8 w-8 items-center justify-center rounded-full border border-brown/20 bg-cream text-base leading-none disabled:opacity-40" aria-label={`One less ${item.label}`}>−</button>
+                      <span className="w-4 text-center">{prepared.snacks[item.kind]}</span>
+                      <button type="button" disabled={disabledPrep} onClick={() => changeSnack(item.kind, 1)} className="flex h-8 w-8 items-center justify-center rounded-full border border-brown/20 bg-cream text-base leading-none disabled:opacity-40" aria-label={`One more ${item.label}`}>+</button>
                     </span>
                   </div>
+                ))}
+              </div>
+            </div>
 
-                  <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] font-extrabold">
-                    <span className="chip border-tangerine/40 bg-cream/90">
-                      <Glyph name="heart" className="h-4 w-4" /> +{feedback.earned} Love Points
-                    </span>
-                    {feedback.order.isKrishna && (
-                      <span className="chip border-tangerine/50 bg-[#FFF0D4]">
-                        includes +{KRISHNA_BONUS} {people.hisName} bonus
-                      </span>
-                    )}
-                    {feedback.quality === 'perfect' && <span className="chip">exactly as ordered</span>}
-                  </div>
-
-                  {feedback.order.isKrishna && (
-                    <p className="mt-2 rounded-xl border border-rose/40 bg-[#FBEAE8] px-2.5 py-1.5 text-xs font-extrabold leading-snug text-ink">
-                      {people.hisName}&apos;s heart is doing a little happy dance. 🤍
-                    </p>
-                  )}
-
-                  {feedback.completedChallenges.length > 0 && (
-                    <div className="mt-2 rounded-2xl border border-tangerine/40 bg-[#FFF8EA] px-3 py-2">
-                      <p className="text-[10px] font-extrabold uppercase tracking-wider text-burnt">Daily challenge complete</p>
-                      <ul className="mt-1 space-y-0.5">
-                        {feedback.completedChallenges.map((challenge) => (
-                          <li key={challenge.id} className="flex items-center justify-between gap-2 text-xs font-extrabold text-ink">
-                            <span>
-                              <span aria-hidden="true">{challenge.icon}</span> {challenge.label}
-                            </span>
-                            <span className="text-burnt">+{challenge.reward} LP</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-
-                  <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                    <button type="button" onClick={advanceToNextCustomer} className="btn-primary min-h-[44px] px-4 py-2 text-sm" autoFocus>
-                      Next customer →
-                    </button>
-                    <span className="text-[11px] font-bold text-brown/80">The next customer walks in on their own in a moment.</span>
-                  </div>
-                </motion.div>
-              )}
+            {/* Live preview */}
+            <div className="flex flex-row items-center justify-center gap-2 rounded-xl border border-dashed border-brown/20 bg-cream/60 p-2 sm:flex-col sm:gap-1">
+              <div className="flex shrink-0 items-end gap-1">
+                <CupArt cup={prepared.cup} drink={prepared.drink} filled={prepared.poured} className="h-16 w-14 sm:h-20 sm:w-16" />
+                {prepared.snacks.samosa > 0 && <span className="text-xl" aria-hidden="true">🥟<span className="text-xs font-extrabold">×{prepared.snacks.samosa}</span></span>}
+                {prepared.snacks.biscuit > 0 && <BiscuitArt className="h-7 w-7" />}
+              </div>
+              <p className="hidden text-center text-[10px] font-extrabold leading-tight text-brown sm:block">
+                {prepared.pouring
+                  ? 'Pouring…'
+                  : prepared.poured
+                    ? 'Poured and ready 🤍'
+                    : prepared.cup && prepared.drink
+                      ? 'Tap Pour when ready'
+                      : 'Pick a cup and drink'}
+              </p>
+              <button
+                type="button"
+                onClick={pour}
+                disabled={disabledPrep || !prepared.cup || !prepared.drink || prepared.poured || prepared.pouring}
+                className="min-h-[40px] w-full max-w-[10rem] rounded-xl border-2 border-burnt/40 bg-tangerine px-2 py-1.5 text-xs font-extrabold text-ink shadow-soft transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 sm:max-w-none"
+              >
+                {prepared.pouring ? 'Pouring…' : prepared.poured ? 'Poured ✓' : 'Pour'}
+              </button>
             </div>
           </div>
         </div>
-      )}
 
-      {/* Paused overlay */}
-      {paused && playing && (
-        <div
-          className="fixed inset-0 z-[90] flex items-center justify-center overflow-y-auto bg-[#2e2015]/55 p-4 backdrop-blur-[2px]"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Shift paused"
-        >
-          <motion.div
-            initial={{ opacity: 0, y: 10, scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={{ duration: 0.22 }}
-            className="paper-card w-full max-w-xs rounded-[1.6rem] p-5 text-center shadow-lift"
+        {/* Action bar: Serve + playful rejection */}
+        <div className="grid shrink-0 grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] gap-1.5 pb-[max(0.25rem,env(safe-area-inset-bottom))] sm:gap-2">
+          <button
+            type="button"
+            onClick={serveOrder}
+            disabled={!readyToServe || disabledPrep}
+            className="min-h-[48px] rounded-2xl bg-tangerine px-3 py-2 text-sm font-extrabold text-ink shadow-soft transition hover:bg-[#f0a64e] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45"
           >
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-cream" aria-hidden="true">
-              <Glyph name="coffee" className="h-9 w-9" />
-            </div>
-            <h2 className="mt-2 font-display text-2xl font-extrabold">Taking a little break?</h2>
-            <p className="mt-1 text-sm font-semibold text-brown">No rush at all. The café can wait for you.</p>
-            <div className="mt-4 flex flex-col gap-2">
-              <button type="button" onClick={togglePause} className="btn-primary w-full" autoFocus>
-                Resume shift
-              </button>
-              <button type="button" onClick={endShift} className="btn-secondary w-full">
-                End shift &amp; see summary
-              </button>
-              <button type="button" onClick={goReady} className="btn-ghost w-full">
-                Exit to the café
-              </button>
-            </div>
-          </motion.div>
+            Serve {activeOrder?.isCouple ? 'them 🤍' : 'order'} {readyToServe ? '✓' : ''}
+          </button>
+          <button
+            type="button"
+            onClick={rejectOrder}
+            disabled={disabledPrep}
+            className="min-h-[48px] rounded-2xl border-2 border-[#C45B4A]/45 bg-[#FBE4DF] px-2 py-2 text-[13px] font-extrabold text-[#964538] shadow-soft transition hover:bg-[#f6d3cc] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            No food for you! 😂
+          </button>
         </div>
-      )}
 
-      {/* Our Usual Spot */}
-      {usualSpotOpen && (
-        <div
-          className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-[#2e2015]/50 p-4 backdrop-blur-[2px]"
-          role="dialog"
-          aria-modal="true"
-          aria-label={cafe.usualSpotLabel}
-        >
-          <motion.div
-            initial={{ opacity: 0, y: 12, scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={{ duration: 0.25 }}
-            className="paper-card w-full max-w-sm rounded-[1.6rem] p-5 text-center shadow-lift sm:p-6"
-          >
-            <div className="mx-auto flex items-end justify-center" aria-hidden="true">
-              <span className="relative inline-flex flex-col items-center">
-                <span className="animate-steam mb-0.5 h-3 w-1 rounded-full bg-brown/25" />
-                <CupArt cup="orange" drink="coffee" filled className="h-14 w-12" />
-              </span>
-              <span className="-ml-1.5 h-3 w-10 rounded-full bg-brown/15" />
-              <span className="relative -ml-1 inline-flex flex-col items-center">
-                <span className="animate-steam mb-0.5 h-3 w-1 rounded-full bg-brown/25" style={{ animationDelay: '0.6s' }} />
-                <CupArt cup="cream" drink="tea" filled className="h-14 w-12" />
-              </span>
+        {/* Paused overlay */}
+        {paused && (
+          <div className="absolute inset-0 z-40 flex items-center justify-center bg-[#3b2a20]/55 p-4 backdrop-blur-[2px]">
+            <div className="paper-card w-full max-w-xs rounded-[1.6rem] p-5 text-center shadow-lift">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#FCE3C0] text-2xl" aria-hidden="true">☕</div>
+              <h2 className="mt-2 font-display text-2xl font-extrabold">Paused for a moment</h2>
+              <p className="mt-1 text-sm font-semibold text-brown">
+                The café can wait. {mode === 'timed' ? 'Your timer is stopped.' : 'Your customers will stay right here.'}
+              </p>
+              <div className="mt-4 flex flex-col gap-2">
+                <button type="button" onClick={togglePause} className="btn-primary w-full" autoFocus>
+                  Resume shift
+                </button>
+                <button type="button" onClick={() => startShift(mode)} className="btn-secondary w-full">
+                  Restart shift
+                </button>
+                <button type="button" onClick={() => finishShift(servedRef.current, perfectRef.current, mode)} className="btn-secondary w-full">
+                  Finish shift
+                </button>
+                <Link to="/village" onClick={() => playSfx('click')} className="btn-ghost w-full">
+                  Exit to the village
+                </Link>
+              </div>
             </div>
-            <p className="mt-2 font-hand text-2xl leading-none text-burnt">{cafe.usualSpotLabel}</p>
-            <p className="mt-2 font-hand text-[1.55rem] leading-snug text-ink">{cafe.usualSpotMessage}</p>
-            <p className="mt-2 text-xs font-bold text-brown">Table for two, always saved. 🤍</p>
-            <button type="button" onClick={closeUsualSpot} className="btn-primary mt-4 w-full" autoFocus>
-              Back to the café
-            </button>
-          </motion.div>
-        </div>
-      )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

@@ -1,14 +1,11 @@
 import type { DailyCafeStats, ProgressState } from '../types';
-import { achievements } from '../config/achievements';
-import { isLetterUnlocked, letters } from '../config/letters';
 import { toDateKey } from './date';
 import { reconcileTree } from './tree';
 
 /* Central, idempotent progress finalisation.
-   - Unlocks achievements only once (and adds their Love Points only once).
-   - Unlocks letters required by achievements and always-available letters.
-   - Reconciles tree growth rewards (butterflies).
-   Running this many times gives the same result. */
+   The rewards system has been removed. Only the tree visuals and daily café
+   helper data are reconciled here. Running this many times gives the same
+   result. */
 
 export const freshDailyCafe = (date: string = toDateKey()): DailyCafeStats => ({
   date,
@@ -22,35 +19,7 @@ export const freshDailyCafe = (date: string = toDateKey()): DailyCafeStats => ({
 });
 
 export function finalizeProgress(state: ProgressState): ProgressState {
-  let next: ProgressState = { ...state, tree: reconcileTree(state.tree) };
-
-  // A few passes let an achievement reward push Love Points over a threshold.
-  for (let pass = 0; pass < 6; pass += 1) {
-    let changed = false;
-
-    for (const achievement of achievements) {
-      if (!next.achievements.includes(achievement.id) && achievement.condition(next)) {
-        next = {
-          ...next,
-          achievements: [...next.achievements, achievement.id],
-          lovePoints: next.lovePoints + achievement.loveReward,
-        };
-        changed = true;
-      }
-    }
-
-    for (const letter of letters) {
-      if (!next.unlockedLetters.includes(letter.id) && isLetterUnlocked(letter, next.unlockedLetters, next.achievements)) {
-        next = { ...next, unlockedLetters: [...next.unlockedLetters, letter.id] };
-        changed = true;
-      }
-    }
-
-    if (!changed) break;
-  }
-
-  return next;
+  return { ...state, tree: reconcileTree(state.tree) };
 }
 
-export const getNewAchievementIds = (prev: ProgressState, next: ProgressState): string[] =>
-  next.achievements.filter((id) => !prev.achievements.includes(id));
+export const getNewAchievementIds = (_prev: ProgressState, next: ProgressState): string[] => next.achievements;

@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { personalConfig } from '../config/personal';
 import { loadingMessages } from '../config/messages';
-import { useProgress } from '../context/ProgressContext';
 import { useAudio } from '../context/AudioContext';
 import { useMusic } from '../context/MusicContext';
 import { songs } from '../config/songs';
@@ -22,9 +21,6 @@ const HEART_SPARKS = [
 
 export default function Opening() {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  const replay = searchParams.get('replay') === '1';
-  const { state, markIntroComplete } = useProgress();
   const { playSfx } = useAudio();
   const music = useMusic();
   const intro = personalConfig.intro;
@@ -38,13 +34,6 @@ export default function Opening() {
   const colour = step === 'colour';
 
   useEffect(() => {
-    if (state.introComplete && !replay) {
-      navigate('/village', { replace: true });
-    }
-  }, [state.introComplete, replay, navigate]);
-
-  useEffect(() => {
-    if (state.introComplete && !replay) return;
     const timers = timersRef.current;
     timers.push(window.setTimeout(() => setStep('line2'), 1850));
     timers.push(window.setTimeout(() => setStep('ready'), 3800));
@@ -70,7 +59,6 @@ export default function Opening() {
 
   const handleEnter = () => {
     playSfx('click');
-    if (!state.introComplete) markIntroComplete();
     navigate('/village');
   };
 

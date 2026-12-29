@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { krishnaMessages, hugMessages } from '../../config/messages';
 import { personalConfig } from '../../config/personal';
@@ -23,6 +24,7 @@ function shuffledIndices(length: number): number[] {
 /** Persistent tangerine button + compact handwritten panel + global hug overlay.
     Sits above page content but never blocks gameplay controls while closed. */
 export function FloatingKrishna() {
+  const location = useLocation();
   const { playSfx } = useAudio();
   const [panelOpen, setPanelOpen] = useState(false);
   const [message, setMessage] = useState<string>(() => krishnaMessages[0] ?? 'Yen Pavii. 🤍');
@@ -136,6 +138,9 @@ export function FloatingKrishna() {
     ],
     [],
   );
+
+  // Full-screen games own the whole viewport; keep their controls clear.
+  if (location.pathname.startsWith('/games/')) return null;
 
   return (
     <>

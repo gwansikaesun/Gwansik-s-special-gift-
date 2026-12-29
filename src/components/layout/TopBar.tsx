@@ -103,15 +103,12 @@ export function TopBar() {
               Village
             </Link>
             <Link
-              to="/rewards"
-              className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3 text-sm font-extrabold transition hover:bg-brown/10 ${location.pathname === '/rewards' ? 'bg-brown/10 text-ink' : 'text-brown'}`}
-              aria-label="Love Points, achievements and rewards"
+              to="/notes"
+              className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3 text-sm font-extrabold transition hover:bg-brown/10 ${location.pathname === '/notes' ? 'bg-brown/10 text-ink' : 'text-brown'}`}
+              aria-label="Today's love note"
             >
               <Glyph name="heart" className="h-5 w-5" />
-              <span className="hidden sm:inline">Rewards</span>
-              <span className="rounded-full bg-tangerine/25 px-1.5 py-0.5 text-[11px] font-extrabold leading-none text-brown">
-                {state.lovePoints}
-              </span>
+              <span className="hidden sm:inline">Note</span>
             </Link>
             <button type="button" onClick={toggleMute} className={iconButton} aria-label={muted ? 'Unmute sound' : 'Mute sound'} aria-pressed={muted} title={muted ? 'Sound is off — tap to turn it on' : 'Sound is on — tap to mute'}>
               <SpeakerIcon muted={muted} />
@@ -180,12 +177,6 @@ export function TopBar() {
                     <Glyph name="heart" className="h-5 w-5" />
                   </span>
                   Today’s Love Note
-                </Link>
-                <Link to="/rewards" onClick={closeMenu} className="flex min-h-[48px] items-center gap-3 rounded-2xl px-3 py-2 text-[15px] font-bold text-ink transition hover:bg-cream/90">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-cream/90" aria-hidden="true">
-                    <Glyph name="star" className="h-6 w-6" />
-                  </span>
-                  Love Points &amp; Rewards
                 </Link>
               </nav>
 

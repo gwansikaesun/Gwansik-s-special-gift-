@@ -802,12 +802,8 @@ export default function FoodieAdventure() {
                     <span className="rounded-xl border border-brown/15 bg-cream/80 px-2 py-1.5">
                       {result.relaxed ? 'Relaxed mode' : 'Classic mode'}
                     </span>
-                    <span className="rounded-xl border border-brown/15 bg-cream/80 px-2 py-1.5">LP +{result.lovePointsEarned}</span>
                   </div>
 
-                  <p className="mt-2.5 inline-flex items-center gap-1.5 rounded-full bg-[#FCE7CA] px-3.5 py-1.5 text-sm font-extrabold text-ink">
-                    <Glyph name="heart" className="h-4 w-4" /> +{result.lovePointsEarned} Love Points
-                  </p>
 
                   {result.newFoods.length > 0 && (
                     <div className="mt-3 rounded-2xl border border-tangerine/40 bg-[#FFF2DA] p-3">

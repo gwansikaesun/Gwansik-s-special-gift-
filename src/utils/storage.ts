@@ -87,7 +87,7 @@ export const defaultAudioPrefs = (): AudioPrefs => ({
   muted: true,
   musicOn: true,
   sfxOn: true,
-  ambienceOn: true,
+  ambienceOn: false,
   ambience: 'countryside',
   musicVolume: 0.35,
   sfxVolume: 0.55,

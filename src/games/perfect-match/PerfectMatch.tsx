@@ -677,10 +677,6 @@ export default function PerfectMatch() {
                   </div>
                 </div>
 
-                <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[#FCE7CA] px-3.5 py-1.5 text-sm font-extrabold text-ink">
-                  <Glyph name="heart" className="h-4 w-4" /> +{result.lovePointsEarned} Love Points
-                  {result.newRecord && <span className="text-[11px] font-bold text-brown">· includes +5 for the new record</span>}
-                </p>
 
                 <div className="mt-4 flex flex-col gap-2">
                   <button type="button" onClick={() => startRound(result.difficulty)} className="btn-primary w-full" autoFocus>
@@ -749,7 +745,7 @@ export default function PerfectMatch() {
             <li><span className="text-ink">Every pair you find</span> adds to your moves, so a sharper memory means a better record.</li>
             <li><span className="text-ink">Easy</span> has 6 pairs, <span className="text-ink">Medium</span> has 8, and <span className="text-ink">Hard</span> has all 12 card friends.</li>
             <li><span className="text-ink">P</span> pauses the timer. <span className="text-ink">Esc</span> resumes from the pause screen.</li>
-            <li>Each finished round earns Love Points and moves you toward the Keeper of Our Memories achievement.</li>
+            <li>Your best moves for each difficulty are saved so you can try to beat your own record.</li>
           </ul>
         </section>
       </div>

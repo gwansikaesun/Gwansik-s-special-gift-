@@ -16,7 +16,7 @@ export const privateMessages: PersonalConfig['messages'] = {
     'Your Gwan-sik is sending you a hug.',
     'Nee en life la vanthathuku aprm ellamae azhaga irunchu.',
     'Un sirippu tha en favourite. 🤍',
-    'Kozhanthaa maari sirikadha... apdi ye sirichitu iru.',
+    'Nee appadiye sirichitu iru... adhu enaku romba pidichiruku. 🤍',
     'Ithu enna pannalum, enaku unna romba pidichiruku.',
     'Nee en pakathula irkarthu mattum pothum, yen Kanmani.',
     'One kiss, one hug, one plate samosa. Order ready, madam. 😚',

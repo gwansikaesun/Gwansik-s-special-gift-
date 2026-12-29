@@ -1,7 +1,7 @@
 import { Component, Suspense, lazy, type ErrorInfo, type ReactNode } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useSearchParams } from 'react-router-dom';
+import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { ToastProvider } from './context/ToastContext';
-import { ProgressProvider, useProgress } from './context/ProgressContext';
+import { ProgressProvider } from './context/ProgressContext';
 import { AudioProvider } from './context/AudioContext';
 import { MusicProvider } from './context/MusicContext';
 import { FullPlayer, MiniPlayer } from './components/music/MusicPlayer';
@@ -25,19 +25,12 @@ const KothamalliPage = lazy(() => import('./pages/KothamalliPage'));
 const MemoryLanePage = lazy(() => import('./pages/MemoryLanePage'));
 const SeasonsPage = lazy(() => import('./pages/SeasonsPage'));
 const SnowyDaysPage = lazy(() => import('./pages/SnowyDaysPage'));
-const RewardsPage = lazy(() => import('./pages/RewardsPage'));
 const NotesPage = lazy(() => import('./pages/NotesPage'));
 const NotFound = lazy(() => import('./pages/NotFound'));
 
-/** First visit (or an explicit replay) shows the opening film; returning
-    visitors go straight to the village. */
+/** Every fresh visit to the root shows the opening film. Internal navigation
+    never interrupts the experience. */
 function OpeningGate() {
-  const { state } = useProgress();
-  const [searchParams] = useSearchParams();
-  const replay = searchParams.get('replay') === '1';
-  if (state.introComplete && !replay) {
-    return <Navigate to="/village" replace />;
-  }
   return <Opening />;
 }
 
@@ -120,7 +113,6 @@ export default function App() {
                     <Route path="/memories" element={<MemoryLanePage />} />
                     <Route path="/seasons" element={<SeasonsPage />} />
                     <Route path="/games/snowy-days" element={<SnowyDaysPage />} />
-                    <Route path="/rewards" element={<RewardsPage />} />
                     <Route path="/notes" element={<NotesPage />} />
                     <Route path="*" element={<NotFound />} />
                   </Route>

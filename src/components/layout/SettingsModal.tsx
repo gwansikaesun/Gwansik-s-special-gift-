@@ -1,6 +1,5 @@
 import { useCallback, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import type { AmbienceId } from '../../types';
 import { useProgress } from '../../context/ProgressContext';
 import { useAudio } from '../../context/AudioContext';
 import { Modal } from '../ui/Modal';
@@ -90,13 +89,6 @@ function SectionCard({ title, icon, children }: { title: string; icon: ReactNode
   );
 }
 
-const AMBIENCE_OPTIONS: { id: AmbienceId; label: string }[] = [
-  { id: 'countryside', label: 'Countryside birds' },
-  { id: 'rain', label: 'Gentle rain' },
-  { id: 'cafe', label: 'Café clinks' },
-  { id: 'wind', label: 'Soft wind' },
-];
-
 export function SettingsModal({ onClose }: SettingsModalProps) {
   const navigate = useNavigate();
   const { state, updateAudio, exportProgress, importProgress, resetProgress } = useProgress();
@@ -165,7 +157,7 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
       <div className="space-y-4">
         <SectionCard title="Sound" icon={<span className="text-base">🎧</span>}>
           <p className="mb-2 text-xs leading-relaxed text-brown">
-            Sound is off by default. Nothing plays until you turn it on. Sound effects and ambience are original and gentle. Our songs play only when you choose a song.
+            Sound is off by default. Nothing plays until you turn it on. Gentle sound effects are original. Our songs play only when you choose a song. There are no background nature or ambience sounds.
           </p>
           <div className="rounded-2xl border border-brown/10 bg-cream/70 px-4 py-1">
             <Switch
@@ -182,48 +174,26 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
             <div className="rounded-2xl border border-brown/10 bg-cream/70 px-4 py-1">
               <Switch checked={audio.musicOn} onChange={(next) => updateAudio({ musicOn: next })} label="Soundtrack music" hint="Our six songs. Play them from Our Soundtrack or the music player." />
               <Switch checked={audio.sfxOn} onChange={(next) => updateAudio({ sfxOn: next })} label="Game sounds" hint="Catch, combo and café sounds." />
-              <Switch checked={audio.ambienceOn} onChange={(next) => updateAudio({ ambienceOn: next })} label="Ambient background" hint="Soft atmosphere for our world." />
             </div>
             <div className="rounded-2xl border border-brown/10 bg-cream/70 px-4 py-1">
               <VolumeSlider label="Soundtrack volume" value={audio.musicVolume} onChange={(value) => updateAudio({ musicVolume: value })} disabled={audio.muted || !audio.musicOn} />
               <VolumeSlider label="Game sound volume" value={audio.sfxVolume} onChange={(value) => updateAudio({ sfxVolume: value })} disabled={audio.muted || !audio.sfxOn} />
-              <VolumeSlider label="Ambience volume" value={audio.ambienceVolume} onChange={(value) => updateAudio({ ambienceVolume: value })} disabled={audio.muted || !audio.ambienceOn} />
-            </div>
-          </div>
-          <div className="mt-3">
-            <p className="mb-2 text-xs font-extrabold uppercase tracking-wider text-brown">Ambient background</p>
-            <div className="flex flex-wrap gap-2">
-              {AMBIENCE_OPTIONS.map((option) => (
-                <button
-                  key={option.id}
-                  type="button"
-                  onClick={() => updateAudio({ ambience: option.id, ambienceOn: true })}
-                  aria-pressed={audio.ambience === option.id}
-                  className={`min-h-[44px] rounded-full border px-4 py-2 text-sm font-extrabold transition active:scale-[0.98] ${
-                    audio.ambience === option.id
-                      ? 'border-burnt/60 bg-tangerine text-ink shadow-soft'
-                      : 'border-brown/20 bg-cream text-brown hover:bg-[#f4e4ca]'
-                  }`}
-                >
-                  {option.label}
-                </button>
-              ))}
             </div>
           </div>
         </SectionCard>
 
         <SectionCard title="The opening film" icon={<Glyph name="tangerine" className="h-5 w-5" />}>
           <p className="text-sm leading-relaxed text-brown">
-            Watch the black-and-white world turn colourful again, whenever you like.
+            Watch the black-and-white world turn colourful again, whenever you like. Every fresh visit to the site shows it too.
           </p>
           <button type="button" onClick={handleReplay} className="btn-secondary mt-3 w-full sm:w-auto">
-            Replay the opening ♡
+            Watch the opening ♡
           </button>
         </SectionCard>
 
         <SectionCard title="Your progress" icon={<span className="text-base">📦</span>}>
           <p className="text-sm leading-relaxed text-brown">
-            Scores, Love Points, letters, your tree and favourites live in this browser only. Export a copy before changing devices or clearing browser data.
+            Scores, saved notes, favourites, your tree and the little games live in this browser only. Export a copy before changing devices or clearing browser data.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <button type="button" onClick={handleExport} className="btn-secondary">
@@ -259,7 +229,7 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
           {!confirmingReset ? (
             <>
               <p className="text-sm leading-relaxed text-brown">
-                This clears your scores, Love Points, letters, tree, favourites and discovered secrets. It cannot be undone.
+                This clears your scores, saved notes, tree, favourites and discovered secrets. It cannot be undone.
               </p>
               <button type="button" onClick={() => setConfirmingReset(true)} className="btn-ghost mt-2 border border-burnt/25 text-burnt">
                 Reset all progress

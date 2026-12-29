@@ -33,7 +33,6 @@ export const personalConfig: PersonalConfig = {
       aesun: 'Ae-sun',
       kanmani: 'Kanmani',
       kothamalli: 'Kothamallii',
-      kozhantha: 'Kozhantha',
     },
   },
   intro: {

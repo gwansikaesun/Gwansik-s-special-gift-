@@ -518,7 +518,7 @@ export default function TreePage() {
         .map((id) => getButterfly(id)?.name)
         .filter((name): name is string => Boolean(name));
       const extra = butterflyNames.length > 0 ? ` A ${butterflyNames.join(' and ')} came to say hello! 🦋` : '';
-      setNote(`${base}${extra} +${result.lovePointsEarned} Love Points`);
+      setNote(`${base}${extra}`);
       playSfx('pour');
     } else {
       setNote(pick(treeMessages.treeAlreadyWatered, 'She has had her drink today. She is happily soaking up the sun.'));
@@ -530,7 +530,7 @@ export default function TreePage() {
     const result = harvestTree();
     if (result.harvested > 0) {
       const base = pick(treeMessages.treeHarvest, 'Fresh tangerines, picked with love.');
-      setNote(`${base} You collected ${result.harvested} ${result.harvested === 1 ? 'tangerine' : 'tangerines'} (+${result.lovePointsEarned} Love Points).`);
+      setNote(`${base} You collected ${result.harvested} ${result.harvested === 1 ? 'tangerine' : 'tangerines'}.`);
       playSfx('golden');
     } else {
       setNote('No ripe tangerines just now. She will grow more for you soon. No rush at all. 🤍');
@@ -596,7 +596,6 @@ export default function TreePage() {
   const readingLetter = readingLetterId ? letters.find((letter) => letter.id === readingLetterId) ?? null : null;
   const decorations = rewards.filter((reward) => reward.type === 'decoration');
   const nextStage = TREE_STAGES.find((item) => item.min > growth) ?? null;
-  const nextButterfly = TREE_BUTTERFLIES.find((item) => !tree.butterflies.includes(item.id)) ?? null;
 
   return (
     <div className="section-shell pb-8 pt-6 sm:pt-9">
@@ -607,9 +606,6 @@ export default function TreePage() {
         glyph={<Glyph name="garden" className="h-10 w-10" />}
         accent="olive"
       >
-        <span className="chip px-3 py-2 text-sm">
-          <Glyph name="heart" className="h-4 w-4" /> {state.lovePoints} Love Points
-        </span>
       </PageHeader>
 
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.75fr)]">
@@ -712,9 +708,7 @@ export default function TreePage() {
             <p className="mt-2.5 text-[11px] font-semibold leading-snug text-brown/80">
               {wateredToday
                 ? 'She has had her drink today. She is happily soaking up the sun.'
-                : nextButterfly
-                  ? `At ${nextButterfly.minGrowth}% growth, a ${nextButterfly.name} will visit our garden.`
-                  : 'Every butterfly already visits our garden. 🦋'}
+                : 'Our little tree loves when you visit. 🦋'}
             </p>
           </section>
         </aside>
@@ -757,7 +751,7 @@ export default function TreePage() {
           <div className="mt-2.5 flex flex-col gap-1.5">
             {TREE_FLOWERS.map((flower) => {
               const planted = tree.flowers.includes(flower.id);
-              const locked = growth < flower.minGrowth;
+              const locked = false;
               return (
                 <button
                   key={flower.id}
@@ -787,15 +781,12 @@ export default function TreePage() {
           <p className="mt-2.5 text-[11px] font-semibold leading-relaxed text-brown/80">
             Tap a planted flower again to pick it up. Nothing is lost; you can replant it any time.
           </p>
-          <p className="mt-2 rounded-2xl border border-brown/10 bg-cream/70 px-3 py-2 text-[11px] font-bold leading-snug text-brown">
-            Butterflies move in on their own as she grows: sky at 25%, golden at 50%, rose at 75%.
-          </p>
         </section>
 
         <section className="paper-card rounded-[1.6rem] p-4" aria-labelledby="tree-decor-title">
           <h2 id="tree-decor-title" className="font-display text-lg font-extrabold">Garden decorations</h2>
           <p className="mt-1 text-xs font-semibold text-brown">
-            Earned with Love Points and achievements in our little world.
+            A few little things to make her corner feel like home.
           </p>
           <div className="mt-2.5 flex flex-col gap-1.5">
             {decorations.map((reward) => {
@@ -835,7 +826,7 @@ export default function TreePage() {
             })}
           </div>
           <p className="mt-2.5 text-[11px] font-semibold leading-relaxed text-brown/80">
-            More decorations unlock as you play. They live in your garden permanently once earned.
+            Tap a decoration to place it on the tree, or put it away anytime.
           </p>
         </section>
       </div>

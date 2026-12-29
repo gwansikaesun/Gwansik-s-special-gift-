@@ -21,17 +21,11 @@ import type {
   TreeTheme,
 } from '../types';
 import type { LetterConfig } from '../config/schema';
-import { achievements, type AchievementConfig } from '../config/achievements';
-import { getDailyChallenges, type CafeChallenge } from '../config/cafeChallenges';
-import { dailyNotes, eggMessages } from '../config/messages';
-import { gardenNotes, getLetterById, isLetterUnlocked } from '../config/letters';
-import { getReward, isRewardUnlocked } from '../config/rewards';
-import {
-  MAX_SAVED_SNOWMEN,
-  SNOWY_MILESTONES,
-  TOGETHER_DISTANCE_FRACTION,
-  type SnowyMilestone,
-} from '../config/snowy';
+import type { CafeChallenge } from '../config/cafeChallenges';
+import { dailyNotes } from '../config/messages';
+import { getLetterById } from '../config/letters';
+import { MAX_SAVED_SNOWMEN, TOGETHER_DISTANCE_FRACTION, type SnowyMilestone } from '../config/snowy';
+import { getReward } from '../config/rewards';
 import { songs } from '../config/songs';
 import { toDateKey, daysBetweenKeys } from '../utils/date';
 import { finalizeProgress, freshDailyCafe } from '../utils/progress';
@@ -45,6 +39,7 @@ import {
 } from '../utils/storage';
 import { MAX_GROWTH, TREE_HEART_LIMIT, getFlower, isTreeTheme } from '../utils/tree';
 import { useToast } from './ToastContext';
+
 
 export interface GardenResultPayload {
   score: number;
@@ -135,6 +130,7 @@ interface ProgressContextValue {
   recordCafeOrder: (payload: CafeOrderPayload) => {
     lovePointsEarned: number;
     completedChallenges: CafeChallenge[];
+    served: boolean;
   };
   recordCafeShift: (payload: CafeShiftPayload) => { newBest: boolean; best: number };
   recordMatch: (payload: MatchResultPayload) => { newRecord: boolean; lovePointsEarned: number };
@@ -158,7 +154,6 @@ const ProgressContext = createContext<ProgressContextValue | null>(null);
 interface CommitResult {
   prev: ProgressState;
   state: ProgressState;
-  newAchievements: AchievementConfig[];
 }
 
 export function ProgressProvider({ children }: { children: ReactNode }) {
@@ -175,29 +170,14 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       const prev = stateRef.current;
       const raw = updater(prev);
       if (raw === prev) {
-        return { prev, state: prev, newAchievements: [] };
+        return { prev, state: prev };
       }
       const next = finalizeProgress(raw);
       stateRef.current = next;
       setState(next);
-
-      const newAchievements = achievements.filter(
-        (achievement) => next.achievements.includes(achievement.id) && !prev.achievements.includes(achievement.id),
-      );
-      for (const achievement of newAchievements) {
-        addToast(
-          achievement.loveReward > 0
-            ? `${achievement.title} unlocked! +${achievement.loveReward} Love Points`
-            : `${achievement.title} unlocked!`,
-          {
-            tone: 'achievement',
-            duration: 5200,
-          },
-        );
-      }
-      return { prev, state: next, newAchievements };
+      return { prev, state: next };
     },
-    [addToast],
+    [],
   );
 
   const markIntroComplete = useCallback(() => {
@@ -263,7 +243,7 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       large: boolean;
       renamed?: { id: string; name: 'Ae-sun' | 'Gwan-sik' }[];
     }) => {
-      let newMilestones: SnowyMilestone[] = [];
+      const newMilestones: SnowyMilestone[] = [];
       let togetherNow = false;
       commit((prev) => {
         const current = prev.snowyDays;
@@ -276,44 +256,29 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
         );
         const together = current.together || beside;
         togetherNow = beside && !current.together;
-
-        const earned = new Set(current.milestones);
-        if (built >= 1) earned.add(1);
-        if (largeBuilt >= 1) earned.add(2);
-        if (built >= 2) earned.add(3);
-        if (together) earned.add(4);
-        if (built >= 5) earned.add(5);
-        newMilestones = SNOWY_MILESTONES.filter(
-          (milestone) => earned.has(milestone.level) && !current.milestones.includes(milestone.level),
-        );
-        const lp = newMilestones.reduce((sum, milestone) => sum + milestone.lp, 0);
         const renameMap = new Map((payload.renamed ?? []).map((item) => [item.id, item.name]));
-        const snowmen = [...current.snowmen.map((item) => (renameMap.has(item.id) ? { ...item, name: renameMap.get(item.id)! } : item)), payload.snowman].slice(
-          -MAX_SAVED_SNOWMEN,
-        );
+        // A round holds at most five snowmen. When the previous round is full,
+        // the new snowman starts a fresh scene instead of piling up forever.
+        const baseList = current.snowmen.length >= 5 ? [] : current.snowmen;
+        const snowmen = [
+          ...baseList.map((item) => (renameMap.has(item.id) ? { ...item, name: renameMap.get(item.id)! } : item)),
+          payload.snowman,
+        ].slice(-MAX_SAVED_SNOWMEN);
 
         return {
           ...prev,
-          lovePoints: prev.lovePoints + lp,
           snowyDays: {
             ...current,
             built,
             largeBuilt,
             together,
-            milestones: SNOWY_MILESTONES.map((milestone) => milestone.level).filter((level) => earned.has(level)),
             snowmen,
           },
         };
       });
-      for (const milestone of newMilestones) {
-        addToast(`Level ${milestone.level} — ${milestone.title}! +${milestone.lp} Love Points`, {
-          tone: 'reward',
-          duration: 4800,
-        });
-      }
       return { newMilestones, togetherNow };
     },
-    [addToast, commit],
+    [commit],
   );
 
   const recordSnowyChallenge = useCallback(
@@ -342,18 +307,11 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
         return {
           ...prev,
           eggsFound: [...prev.eggsFound, eggId],
-          lovePoints: prev.lovePoints + 5,
         };
       });
-      if (isNew) {
-        addToast(`${eggMessages[eggId] ?? 'A little secret found.'} · +5 Love Points`, {
-          tone: 'secret',
-          duration: 5400,
-        });
-      }
       return isNew;
     },
-    [addToast, commit],
+    [commit],
   );
 
   const openLetter = useCallback(
@@ -364,16 +322,12 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       if (!letter) return { ok: false, newlyOpened: false };
 
       commit((prev) => {
-        if (!isLetterUnlocked(letter, prev.unlockedLetters, prev.achievements)) return prev;
         ok = true;
         if (prev.openedLetters.includes(letterId)) return prev;
         newlyOpened = true;
         return {
           ...prev,
           openedLetters: [...prev.openedLetters, letterId],
-          unlockedLetters: prev.unlockedLetters.includes(letterId)
-            ? prev.unlockedLetters
-            : [...prev.unlockedLetters, letterId],
         };
       });
       return { ok, newlyOpened };
@@ -384,31 +338,15 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
   const recordGarden = useCallback(
     (payload: GardenResultPayload) => {
       let newHighScore = false;
-      let unlockedNotes: LetterConfig[] = [];
+      const unlockedNotes: LetterConfig[] = [];
 
-      const result = commit((prev) => {
+      commit((prev) => {
         const previousBest = prev.highScores.garden;
         newHighScore = payload.score > previousBest;
-
-        let unlocked = prev.unlockedLetters;
-        const newNoteIds: string[] = [];
         const rareCount = Math.max(0, Math.floor(payload.rare));
-        for (let index = 0; index < rareCount; index += 1) {
-          const nextNote = gardenNotes.find((note) => !unlocked.includes(note.id));
-          if (nextNote) {
-            unlocked = [...unlocked, nextNote.id];
-            newNoteIds.push(nextNote.id);
-          }
-        }
-        unlockedNotes = gardenNotes.filter((note) => newNoteIds.includes(note.id));
-
-        const baseLove = payload.score > 0 ? Math.max(1, Math.floor(payload.score / 10)) : 0;
-        const bonus = newHighScore && payload.score > 0 ? 5 : 0;
 
         return {
           ...prev,
-          lovePoints: prev.lovePoints + baseLove + bonus,
-          unlockedLetters: unlocked,
           highScores: { ...prev.highScores, garden: Math.max(previousBest, payload.score) },
           stats: {
             ...prev.stats,
@@ -429,7 +367,7 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
 
       return {
         newHighScore,
-        lovePointsEarned: result.state.lovePoints - result.prev.lovePoints,
+        lovePointsEarned: 0,
         unlockedNotes,
       };
     },
@@ -439,11 +377,9 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
   const recordFoodie = useCallback(
     (payload: FoodieResultPayload) => {
       let newHighScore = false;
-      const result = commit((prev) => {
+      commit((prev) => {
         const previousBest = payload.relaxed ? prev.highScores.foodieRelaxed : prev.highScores.foodie;
         newHighScore = payload.score > previousBest;
-        const baseLove = payload.score > 0 ? Math.max(2, Math.floor(payload.score / 25)) : 0;
-        const bonus = newHighScore && payload.score > 0 ? 5 : 0;
 
         const foodCounts = { ...prev.stats.foodie.foodCounts };
         for (const [foodId, count] of Object.entries(payload.foodCounts)) {
@@ -459,7 +395,6 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
 
         return {
           ...prev,
-          lovePoints: prev.lovePoints + baseLove + bonus,
           highScores: nextHighScores,
           stats: {
             ...prev.stats,
@@ -477,7 +412,7 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
         };
       });
 
-      return { newHighScore, lovePointsEarned: result.state.lovePoints - result.prev.lovePoints };
+      return { newHighScore, lovePointsEarned: 0 };
     },
     [commit],
   );
@@ -485,7 +420,6 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
   const recordCafeOrder = useCallback(
     (payload: CafeOrderPayload) => {
       const today = toDateKey();
-      let completedChallenges: CafeChallenge[] = [];
 
       const result = commit((prev) => {
         const previousCafe = prev.stats.cafe;
@@ -501,19 +435,7 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
           krishna: baseDaily.krishna + (payload.isKrishna ? 1 : 0),
         };
 
-        const todaysChallenges = getDailyChallenges(today);
-        let challengeBonus = 0;
-        const newlyCompleted: string[] = [];
-        for (const challenge of todaysChallenges) {
-          if (!daily.completed.includes(challenge.id) && daily[challenge.metric] >= challenge.target) {
-            newlyCompleted.push(challenge.id);
-            challengeBonus += challenge.reward;
-          }
-        }
-        if (newlyCompleted.length > 0) {
-          daily = { ...daily, completed: [...daily.completed, ...newlyCompleted] };
-        }
-        completedChallenges = todaysChallenges.filter((challenge) => newlyCompleted.includes(challenge.id));
+        daily = { ...daily };
 
         const cafe = {
           ...previousCafe,
@@ -531,35 +453,28 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
 
         return {
           ...prev,
-          lovePoints: prev.lovePoints + Math.max(0, payload.baseLovePoints) + challengeBonus,
           stats: { ...prev.stats, cafe },
         };
       });
 
-      for (const challenge of completedChallenges) {
-        addToast(`Daily challenge complete: ${challenge.label}! +${challenge.reward} Love Points`, {
-          tone: 'reward',
-          duration: 5000,
-        });
-      }
-
       return {
-        lovePointsEarned: result.state.lovePoints - result.prev.lovePoints,
-        completedChallenges,
+        lovePointsEarned: 0,
+        completedChallenges: [] as CafeChallenge[],
+        served: result.state.stats.cafe.ordersServed > result.prev.stats.cafe.ordersServed,
       };
     },
-    [addToast, commit],
+    [commit],
   );
 
   const recordCafeShift = useCallback(
     (payload: CafeShiftPayload) => {
       let newBest = false;
       const result = commit((prev) => {
-        newBest = payload.ordersServed > 0 && payload.lovePointsEarned > prev.highScores.cafe;
+        newBest = payload.ordersServed > 0 && payload.ordersServed > prev.highScores.cafe;
         if (!newBest) return prev;
         return {
           ...prev,
-          highScores: { ...prev.highScores, cafe: payload.lovePointsEarned },
+          highScores: { ...prev.highScores, cafe: payload.ordersServed },
         };
       });
       return { newBest, best: result.state.highScores.cafe };
@@ -570,15 +485,12 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
   const recordMatch = useCallback(
     (payload: MatchResultPayload) => {
       let newRecord = false;
-      const result = commit((prev) => {
+      commit((prev) => {
         const previousRecord = prev.highScores.match[payload.difficulty];
         newRecord =
           !previousRecord ||
           payload.moves < previousRecord.moves ||
           (payload.moves === previousRecord.moves && payload.seconds < previousRecord.time);
-
-        const baseLove = payload.difficulty === 'easy' ? 12 : payload.difficulty === 'medium' ? 20 : 30;
-        const love = baseLove + (newRecord ? 5 : 0);
 
         const nextMatchScores = newRecord
           ? {
@@ -589,7 +501,6 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
 
         return {
           ...prev,
-          lovePoints: prev.lovePoints + love,
           highScores: { ...prev.highScores, match: nextMatchScores },
           stats: {
             ...prev.stats,
@@ -603,7 +514,7 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
         };
       });
 
-      return { newRecord, lovePointsEarned: result.state.lovePoints - result.prev.lovePoints };
+      return { newRecord, lovePointsEarned: 0 };
     },
     [commit],
   );
@@ -651,7 +562,6 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       grew = newGrowth > prev.tree.growth;
       return {
         ...prev,
-        lovePoints: prev.lovePoints + 2,
         tree: {
           ...prev.tree,
           growth: newGrowth,
@@ -669,19 +579,18 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
     return {
       watered,
       grew,
-      lovePointsEarned: result.state.lovePoints - result.prev.lovePoints,
+      lovePointsEarned: 0,
       newButterflies,
     };
   }, [commit]);
 
   const harvestTree = useCallback(() => {
     let harvested = 0;
-    const result = commit((prev) => {
+    commit((prev) => {
       harvested = prev.tree.ripe;
       if (harvested <= 0) return prev;
       return {
         ...prev,
-        lovePoints: prev.lovePoints + harvested * 2,
         tree: {
           ...prev.tree,
           ripe: 0,
@@ -692,7 +601,7 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
     });
     return {
       harvested,
-      lovePointsEarned: result.state.lovePoints - result.prev.lovePoints,
+      lovePointsEarned: 0,
     };
   }, [commit]);
 
@@ -747,7 +656,6 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       if (!reward || reward.type !== 'decoration') return false;
       let changed = false;
       commit((prev) => {
-        if (!isRewardUnlocked(reward, prev)) return prev;
         changed = true;
         const isActive = prev.tree.activeDecor.includes(decorId);
         return {
@@ -771,7 +679,6 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       if (!reward || reward.type !== 'accessory') return false;
       let changed = false;
       commit((prev) => {
-        if (!isRewardUnlocked(reward, prev)) return prev;
         changed = true;
         return {
           ...prev,
@@ -783,23 +690,7 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
     [commit],
   );
 
-  const collectReward = useCallback(
-    (rewardId: string): boolean => {
-      const reward = getReward(rewardId);
-      if (!reward || !reward.collectible) return false;
-      let collected = false;
-      commit((prev) => {
-        if (!isRewardUnlocked(reward, prev) || prev.rewardsCollected.includes(rewardId)) return prev;
-        collected = true;
-        return { ...prev, rewardsCollected: [...prev.rewardsCollected, rewardId] };
-      });
-      if (collected) {
-        addToast('Kept safely in your collection. 🤍', { tone: 'reward', duration: 3600 });
-      }
-      return collected;
-    },
-    [addToast, commit],
-  );
+  const collectReward = useCallback((_rewardId: string): boolean => false, []);
 
   const exportProgress = useCallback((): string => exportProgressJson(stateRef.current), []);
 

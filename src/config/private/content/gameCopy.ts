@@ -5,7 +5,7 @@ import type { PersonalConfig } from '../../schema';
 export const privateGames: PersonalConfig['games'] = {
   garden: {
     goldenMessage: 'Yen Ae-sun! Intha tangerine vida nee tha romba sweetu. 🤍',
-    comboMessage: 'Adengappa, yen kozhantha! Semma! 🫣',
+    comboMessage: 'Adengappa, yen Pavii! Semma! 🫣',
     loseMessage: 'Paravala yen kothamallii. Game tha lose panna, en heart ah illa.',
     highScoreMessage: "That's my girl! Semma proud of you, madam! 🤍",
     levelMessage: 'Super Pavii! Un Gwan-sik is proud of you.',
@@ -122,5 +122,16 @@ export const privateSteps: PersonalConfig['steps'] = {
     'Those little moments when the rest of the world seemed to disappear.',
     'En pakathula nee irkarthu mattum pothum.',
     'Some places become special because of the person beside us.',
+  ],
+  objects: [
+    { id: 'tree', label: 'The tree', note: 'Indha maram kizhe veyil konjam kammi. Aana unna paakumbodhu ellame cool than.' },
+    { id: 'window', label: 'The classroom window', note: 'Window side seat kidaicha, unna paakure chance konjam adhigam.' },
+    { id: 'noticeboard', label: 'The noticeboard', note: 'Notice board la enna irukunu enaku theriyadhu. Aana antha side la nee irukka nu therinja podhum.' },
+    { id: 'stairs', label: 'The stairs', note: 'Indha steps la ukandhu nee pesumbodhu, time konjam fast ah pogura mari irukum.' },
+    { id: 'beside', label: 'The space beside Gwan-sik', note: 'Indha pakkam eppovume unakaga than. Eppo vanthaalum occupy pannalam. 🤍' },
+  ],
+  quietLines: [
+    'Inga countdown illa, score illa. Summa iru. Naan un pakkathula irupann. 🤍',
+    'Konjam neram summa irundhalum, un kooda irundha pothum.'
   ],
 };

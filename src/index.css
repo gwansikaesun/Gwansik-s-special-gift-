@@ -665,3 +665,53 @@
     transition-duration: 0.2s !important;
   }
 }
+
+/* Those Little Steps: occasional falling leaves */
+@keyframes stepLeafFall {
+  0% { transform: translate3d(0, -30px, 0) rotate(0deg); opacity: 0; }
+  12% { opacity: 0.85; }
+  100% { transform: translate3d(34px, 470px, 0) rotate(260deg); opacity: 0; }
+}
+
+/* Kothamalli: little character reactions */
+@keyframes kothWiggle {
+  0%, 100% { transform: rotate(0deg); }
+  20% { transform: rotate(-5deg) translateY(-3px); }
+  40% { transform: rotate(5deg); }
+  60% { transform: rotate(-4deg) translateY(-2px); }
+  80% { transform: rotate(3deg); }
+}
+@keyframes kothSquish {
+  0%, 100% { transform: scale(1, 1); }
+  35% { transform: scale(1.08, 0.9); }
+  65% { transform: scale(0.96, 1.05); }
+}
+@keyframes kothGrow {
+  0%, 100% { transform: scale(1); }
+  40% { transform: scale(1.07) translateY(-2px); }
+  70% { transform: scale(1.03); }
+}
+@keyframes kothKiss {
+  0%, 100% { transform: rotate(0deg) translateY(0); }
+  30% { transform: rotate(5deg) scale(1.04); }
+  60% { transform: rotate(-4deg) translateY(-4px); }
+}
+@keyframes kothHugRing {
+  0% { transform: scale(0.7); opacity: 0.7; }
+  100% { transform: scale(1.15); opacity: 0; }
+}
+.koth-wiggle { animation: kothWiggle 0.65s ease-in-out 2; }
+.koth-squish { animation: kothSquish 0.6s ease-in-out 2; }
+.koth-grow { animation: kothGrow 0.9s ease-in-out 2; }
+.koth-kiss { animation: kothKiss 0.7s ease-in-out 2; }
+.koth-hug-ring { animation: kothHugRing 1.8s ease-out infinite; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+/* Royal Café: rejected customer leaving */
+@keyframes cafeLeave {
+  0% { transform: translateX(0); opacity: 1; }
+  25% { transform: translateX(4px) rotate(1.5deg); }
+  100% { transform: translateX(120px) translateY(6px); opacity: 0; }
+}
+.cafe-leave { animation: cafeLeave 1.05s ease-in forwards; pointer-events: none; }
