@@ -29,7 +29,7 @@ export const privateLocations: PersonalConfig['locations'] = {
   },
   letters: {
     title: 'Letters from Gwan-sik',
-    description: 'A cottage full of sealed envelopes, including the words I gave you on your birthday and the letter I wrote when I made this world.',
+    description: 'The words I gave you on your birthday, kept word for word in one special envelope.'
   },
   memories: {
     title: 'Our Memory Lane',

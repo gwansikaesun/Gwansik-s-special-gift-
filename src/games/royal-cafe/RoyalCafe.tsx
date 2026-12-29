@@ -50,10 +50,18 @@ interface FeedbackState {
   mood: AvatarMood;
 }
 
-interface LeavingState {
+interface ReactionState {
   orderId: string;
   reaction: string;
 }
+
+interface LeavingState {
+  orderId: string;
+}
+
+/** How long a reaction or remark stays visible before the customer leaves. */
+const REACTION_HOLD_MS = 5000;
+const LEAVE_ANIMATION_MS = 700;
 
 const ACCENTS = ['#D6A19A', '#82946A', '#E99A40', '#C97835', '#45634A', '#B98552', '#5F7F95', '#D98F7D'];
 const QUALITY_LABEL: Record<OrderQuality, string> = { perfect: 'Perfect order! 🤍', partial: 'Almost right!', wrong: 'Different from the order' };
@@ -92,6 +100,7 @@ export default function RoyalCafe() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [prepared, setPrepared] = useState<PreparedOrder>(EMPTY_PREPARED);
   const [feedback, setFeedback] = useState<FeedbackState | null>(null);
+  const [reaction, setReaction] = useState<ReactionState | null>(null);
   const [leaving, setLeaving] = useState<LeavingState | null>(null);
   const [served, setServed] = useState(0);
   const [perfectCount, setPerfectCount] = useState(0);
@@ -101,7 +110,9 @@ export default function RoyalCafe() {
   const modeRef = useRef<CafeMode>('relaxed');
   const pausedRef = useRef(false);
   const feedbackRef = useRef<FeedbackState | null>(null);
+  const reactionRef = useRef<ReactionState | null>(null);
   const leavingRef = useRef<LeavingState | null>(null);
+  const busyRef = useRef(false);
   const preparedRef = useRef(prepared);
   const ordersRef = useRef<CafeOrder[]>([]);
   const selectedIdRef = useRef<string | null>(null);
@@ -114,11 +125,13 @@ export default function RoyalCafe() {
   const maxConcurrentRef = useRef(2);
   const pourTimerRef = useRef<number | null>(null);
   const advanceTimerRef = useRef<number | null>(null);
+  const leaveTimerRef = useRef<number | null>(null);
 
   phaseRef.current = phase;
   modeRef.current = mode;
   pausedRef.current = paused;
   feedbackRef.current = feedback;
+  reactionRef.current = reaction;
   leavingRef.current = leaving;
   preparedRef.current = prepared;
   ordersRef.current = orders;
@@ -131,8 +144,11 @@ export default function RoyalCafe() {
   const clearTimers = useCallback(() => {
     if (pourTimerRef.current !== null) window.clearTimeout(pourTimerRef.current);
     if (advanceTimerRef.current !== null) window.clearTimeout(advanceTimerRef.current);
+    if (leaveTimerRef.current !== null) window.clearTimeout(leaveTimerRef.current);
     pourTimerRef.current = null;
     advanceTimerRef.current = null;
+    leaveTimerRef.current = null;
+    busyRef.current = false;
   }, []);
 
   useEffect(() => clearTimers, [clearTimers]);
@@ -148,9 +164,16 @@ export default function RoyalCafe() {
   }, [phase]);
 
   const makeFriend = (index: number): Customer => {
-    const name = cafeCustomers.friends[index % Math.max(1, cafeCustomers.friends.length)] ?? 'Friend';
-    const avatar: CustomerAvatarKind = AVATAR_KINDS[index % AVATAR_KINDS.length];
-    return { id: `friend-${index}`, name, avatar, accent: ACCENTS[index % ACCENTS.length] };
+    const people = cafeCustomers.friends;
+    const friend = people[index % Math.max(1, people.length)];
+    const fallbackAvatar: CustomerAvatarKind = AVATAR_KINDS[index % AVATAR_KINDS.length];
+    return {
+      id: `friend-${index}`,
+      name: friend?.name ?? 'Friend',
+      gender: friend?.gender ?? 'female',
+      avatar: friend?.avatar ?? fallbackAvatar,
+      accent: ACCENTS[index % ACCENTS.length],
+    };
   };
 
   const makeRecipe = (complexity: number): { cup: CupId; drink: DrinkId; ingredients: AddIn[]; snacks: CafeSnackOrder } => {
@@ -195,8 +218,15 @@ export default function RoyalCafe() {
         {
           id: `couple-${orderSerialRef.current}`,
           groupId: `group-${serial}`,
-          customer: { id: 'couple', name: cafeCustomers.couple.first, avatar: 'krishna', accent: '#E99A40' },
-          partnerName: cafeCustomers.couple.second,
+          customer: {
+            id: 'couple',
+            name: cafeCustomers.couple.first.name,
+            gender: cafeCustomers.couple.first.gender,
+            avatar: cafeCustomers.couple.first.avatar,
+            accent: '#E99A40',
+          },
+          partnerName: cafeCustomers.couple.second.name,
+          partnerAvatar: cafeCustomers.couple.second.avatar,
           isCouple: true,
           ...recipe,
           line: config?.line ?? spokenLine(recipe.drink, recipe.cup, recipe.ingredients, recipe.snacks),
@@ -242,7 +272,9 @@ export default function RoyalCafe() {
   const startShift = (nextMode: CafeMode) => {
     clearTimers();
     setFeedback(null);
+    setReaction(null);
     setLeaving(null);
+    busyRef.current = false;
     setPrepared(EMPTY_PREPARED);
     setServed(0);
     setPerfectCount(0);
@@ -288,7 +320,7 @@ export default function RoyalCafe() {
 
   const togglePause = useCallback(() => {
     if (phaseRef.current !== 'playing') return;
-    if (feedbackRef.current || leavingRef.current) return;
+    if (feedbackRef.current || reactionRef.current || leavingRef.current) return;
     setPaused((value) => {
       const next = !value;
       if (next) {
@@ -333,7 +365,7 @@ export default function RoyalCafe() {
   const resetPrepared = () => setPrepared(EMPTY_PREPARED);
 
   const selectOrder = (orderId: string) => {
-    if (feedback || leaving || paused) return;
+    if (feedback || reaction || leaving || paused) return;
     setSelectedId(orderId);
     resetPrepared();
     playSfx('soft');
@@ -346,16 +378,27 @@ export default function RoyalCafe() {
     const nextSelected = remaining[0]?.id ?? filled[0]?.id ?? null;
     setSelectedId(nextSelected);
     setFeedback(null);
+    setReaction(null);
     setLeaving(null);
+    busyRef.current = false;
     resetPrepared();
   };
 
+  const leaveAfterHold = (orderId: string) => {
+    setLeaving({ orderId });
+    leaveTimerRef.current = window.setTimeout(() => {
+      leaveTimerRef.current = null;
+      advanceAfter(orderId);
+    }, LEAVE_ANIMATION_MS);
+  };
+
   const serveOrder = () => {
-    if (phaseRef.current !== 'playing' || pausedRef.current || feedbackRef.current || leavingRef.current) return;
+    if (phaseRef.current !== 'playing' || pausedRef.current || feedbackRef.current || reactionRef.current || leavingRef.current || busyRef.current) return;
     const order = ordersRef.current.find((item) => item.id === selectedIdRef.current) ?? ordersRef.current[0];
     const p = preparedRef.current;
     if (!order || !isPreparedReadyToServe(p) || !p.cup || !p.drink) return;
 
+    busyRef.current = true;
     const evaluation = evaluateOrder(order, p);
     const total = servedRef.current + 1;
     const perfect = perfectRef.current + (evaluation.perfect ? 1 : 0);
@@ -392,16 +435,18 @@ export default function RoyalCafe() {
     else if (evaluation.perfect) playSfx('serve');
     else playSfx('soft');
 
+    // Keep the expression and dialogue visible for at least 5 seconds before leaving.
     advanceTimerRef.current = window.setTimeout(() => {
       advanceTimerRef.current = null;
-      advanceAfter(order.id);
-    }, 1500);
+      leaveAfterHold(order.id);
+    }, REACTION_HOLD_MS);
   };
 
   const rejectOrder = () => {
-    if (phaseRef.current !== 'playing' || pausedRef.current || feedbackRef.current || leavingRef.current) return;
+    if (phaseRef.current !== 'playing' || pausedRef.current || feedbackRef.current || reactionRef.current || leavingRef.current || busyRef.current) return;
     const order = ordersRef.current.find((item) => item.id === selectedIdRef.current) ?? ordersRef.current[0];
     if (!order) return;
+    busyRef.current = true;
     const reactions = order.isCouple
       ? cafeCustomers.coupleRejectReactions.length > 0
         ? cafeCustomers.coupleRejectReactions
@@ -409,21 +454,21 @@ export default function RoyalCafe() {
       : cafeCustomers.rejectReactions.length > 0
         ? cafeCustomers.rejectReactions
         : ['Seriously? 😭'];
-    setLeaving({ orderId: order.id, reaction: pick(reactions) });
+    setReaction({ orderId: order.id, reaction: pick(reactions) });
     playSfx('hurt');
+    // Show the reaction dialogue and sad expression for at least 5 seconds, then animate leaving.
     advanceTimerRef.current = window.setTimeout(() => {
       advanceTimerRef.current = null;
-      advanceAfter(order.id);
-    }, 1100);
+      leaveAfterHold(order.id);
+    }, REACTION_HOLD_MS);
   };
 
-  /** A round of friendly rejection keeps the same order card for the feedback. */
-  const leavingReaction = leaving && activeOrder && leaving.orderId === activeOrder.id ? leaving.reaction : null;
+  const reactionForActive = reaction && activeOrder && reaction.orderId === activeOrder.id ? reaction.reaction : null;
 
   const feedbackForActive = feedback && activeOrder && feedback.orderId === activeOrder.id ? feedback : null;
 
   const updatePrepared = (patch: Partial<PreparedOrder>) => {
-    if (feedback || leaving || paused) return;
+    if (feedback || reaction || leaving || paused) return;
     setPrepared((prev) => ({ ...prev, ...patch }));
   };
 
@@ -466,7 +511,7 @@ export default function RoyalCafe() {
   };
 
   const pour = () => {
-    if (feedback || leaving || paused) return;
+    if (feedback || reaction || leaving || paused) return;
     if (!prepared.cup || !prepared.drink || prepared.poured || prepared.pouring) return;
     setPrepared((prev) => ({ ...prev, pouring: true }));
     playSfx('pour');
@@ -480,7 +525,7 @@ export default function RoyalCafe() {
   const readyToServe = isPreparedReadyToServe(prepared);
   const allowedNow = allowedAddIns(prepared.drink);
   const timerText = `${Math.floor(timeLeft / 60)}:${String(timeLeft % 60).padStart(2, '0')}`;
-  const disabledPrep = Boolean(feedback || leaving || paused);
+  const disabledPrep = Boolean(feedback || reaction || leaving || paused);
   const toneButton = (selected: boolean) =>
     `flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border-2 px-2 py-1.5 text-xs font-extrabold transition ${
       selected ? 'border-tangerine bg-[#FFF0D4] text-ink shadow-soft' : 'border-brown/15 bg-[#FFFDF7] text-brown hover:border-tangerine/60'
@@ -493,9 +538,9 @@ export default function RoyalCafe() {
         <div className="relative min-w-0 overflow-hidden rounded-[1.75rem] border-2 border-brown/20 bg-[#F9E7CD] shadow-lift">
           <div className="relative flex flex-col items-center gap-2 border-b border-brown/15 bg-gradient-to-b from-[#F8D8B0] via-[#F2C69B] to-[#DFAF80] px-4 py-7 text-center">
             <div className="flex items-end gap-1" aria-hidden="true">
-              <CafeAvatar kind="krishna" mood="happy" className="h-16 w-16" />
+              <CafeAvatar kind={cafeCustomers.couple.first.avatar} mood="happy" className="h-16 w-16" />
               <span className="mb-1 text-2xl">🤍</span>
-              <CafeAvatar kind="meera" mood="happy" className="h-16 w-16" />
+              <CafeAvatar kind={cafeCustomers.couple.second.avatar} mood="happy" className="h-16 w-16" />
             </div>
             <p className="font-hand text-2xl leading-none text-burnt">{cafe.usualSpotLabel}</p>
             <h2 className="font-display text-2xl font-extrabold leading-tight text-ink">Our Royal Café</h2>
@@ -560,14 +605,14 @@ export default function RoyalCafe() {
             Our friends drop by for a cup and a snack. Sometimes they come alone, sometimes two or three together.
           </p>
           <div className="mt-3 flex flex-wrap gap-1.5">
-            {cafeCustomers.friends.map((name) => (
-              <span key={name} className="rounded-full border border-brown/15 bg-cream/85 px-2.5 py-1 text-[11px] font-extrabold text-ink">
-                {name}
+            {cafeCustomers.friends.map((friend) => (
+              <span key={friend.name} className="rounded-full border border-brown/15 bg-cream/85 px-2.5 py-1 text-[11px] font-extrabold text-ink">
+                {friend.name}
               </span>
             ))}
           </div>
           <p className="mt-3 rounded-2xl border border-tangerine/35 bg-[#FFF0D4] px-3 py-2 text-xs font-extrabold text-ink">
-            {cafeCustomers.couple.first} &amp; {cafeCustomers.couple.second} always come together. 🤍
+            {cafeCustomers.couple.first.name} &amp; {cafeCustomers.couple.second.name} always come together. 🤍
           </p>
         </aside>
       </div>
@@ -659,8 +704,9 @@ export default function RoyalCafe() {
           {orders.map((order) => {
             const isActive = activeOrder?.id === order.id;
             const isLeaving = leaving?.orderId === order.id;
+            const isReacting = reaction?.orderId === order.id;
             const isFeedback = feedback?.orderId === order.id;
-            const mood: AvatarMood = isFeedback && feedback ? feedback.mood : isLeaving ? 'sad' : isActive ? 'idle' : 'idle';
+            const mood: AvatarMood = isFeedback && feedback ? feedback.mood : isReacting || isLeaving ? 'sad' : 'idle';
             return (
               <button
                 key={order.id}
@@ -677,9 +723,7 @@ export default function RoyalCafe() {
                 <span className={`flex shrink-0 items-center ${order.isCouple ? '-space-x-3' : ''}`}>
                   <CafeAvatar kind={order.customer.avatar} mood={mood} className="h-10 w-10" />
                   {order.isCouple && (
-                    <>
-                      <CafeAvatar kind="meera" mood={mood} className="h-10 w-10" />
-                    </>
+                    <CafeAvatar kind={order.partnerAvatar ?? 'meera'} mood={mood} className="h-10 w-10" />
                   )}
                 </span>
                 <span className="min-w-0">
@@ -692,7 +736,7 @@ export default function RoyalCafe() {
                     </span>
                   )}
                   <span className="block truncate text-[9px] font-bold leading-tight text-brown/80">
-                    {isLeaving ? 'Leaving…' : order.isCouple ? 'Together at the usual spot' : `${DRINK_LABELS[order.drink]} · ${cupLabel(order.cup)}`}
+                    {isLeaving ? 'Leaving…' : isReacting ? 'Reacting…' : order.isCouple ? 'Together at the usual spot' : `${DRINK_LABELS[order.drink]} · ${cupLabel(order.cup)}`}
                   </span>
                 </span>
                 {order.isCouple && (
@@ -723,7 +767,7 @@ export default function RoyalCafe() {
                   {activeOrder.isCouple ? `${activeOrder.customer.name} & ${activeOrder.partnerName}` : activeOrder.customer.name}
                 </p>
                 <p className="mt-0.5 font-hand text-[1.05rem] leading-tight text-ink sm:text-[1.15rem]">
-                  {feedbackForActive ? feedbackForActive.remark : leavingReaction ? leavingReaction : activeOrder.line}
+                  {feedbackForActive ? feedbackForActive.remark : reactionForActive ? reactionForActive : activeOrder.line}
                 </p>
               </div>
               <div className="w-[8.5rem] shrink-0 rounded-xl border border-dashed border-brown/25 bg-[#FFFDF7] px-2 py-1 text-[10px] font-bold leading-snug text-brown sm:w-[10rem]">

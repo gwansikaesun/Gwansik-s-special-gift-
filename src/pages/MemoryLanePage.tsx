@@ -153,13 +153,13 @@ function PhotoSpread({
 }) {
   const count = photos.length;
 
-  const renderPhoto = (entry: MemoryEntry, photoIndex: number, extraClass = '', natural = false) => {
+  const renderPhoto = (entry: MemoryEntry, photoIndex: number, extraClass = '') => {
     const hasPhoto = Boolean(entry.photo);
     const rotate = disabledRotation ? 0 : (photoIndex % 2 === 0 ? -0.8 : 0.8);
     if (!hasPhoto) {
       return (
-        <figure key={entry.id} className={`flex h-full min-h-0 w-full items-center justify-center ${extraClass}`}>
-          <div className="flex h-full max-h-[16rem] w-full flex-col items-center justify-center rounded-2xl border border-dashed border-brown/25 bg-cream/70 px-3 text-center">
+        <figure key={entry.id} className={`flex w-full items-center justify-center ${extraClass}`}>
+          <div className="flex min-h-[12rem] w-full flex-col items-center justify-center rounded-2xl border border-dashed border-brown/25 bg-cream/70 px-3 py-6 text-center">
             <Glyph name={isMemoryPlaceholder(entry) && entry.art === 'heart' ? 'heart' : 'memories'} className="h-16 w-16" />
             <p className="mt-2 font-hand text-xl leading-tight text-ink">{messages.memoryEmpty}</p>
           </div>
@@ -167,11 +167,11 @@ function PhotoSpread({
       );
     }
     return (
-      <figure key={entry.id} className={`flex ${natural ? 'w-full min-w-0' : 'h-full min-h-0 w-full'} items-center justify-center ${extraClass}`}>
+      <figure key={entry.id} className={`flex w-full min-w-0 flex-col ${extraClass}`}>
         <button
           type="button"
           onClick={() => onOpen(photoIndex)}
-          className={`polaroid group relative flex ${natural ? 'w-full' : 'h-full w-full'} min-w-0 items-center justify-center rounded-[4px] p-1.5 pb-5 shadow-card transition duration-300 hover:-translate-y-0.5 hover:shadow-lift focus-visible:outline-offset-4 sm:p-2 sm:pb-6`}
+          className="polaroid group relative flex w-full min-w-0 flex-col items-center rounded-[4px] p-1.5 pb-2.5 shadow-card transition duration-300 hover:-translate-y-0.5 hover:shadow-lift focus-visible:outline-offset-4 sm:p-2 sm:pb-3"
           style={{ transform: `rotate(${rotate}deg)` }}
           aria-label={`Open photo ${photoIndex + 1} of ${count} full screen`}
         >
@@ -181,12 +181,12 @@ function PhotoSpread({
             alt={entry.caption || `Memory photo ${photoIndex + 1}`}
             loading="lazy"
             decoding="async"
-            className={`relative block h-auto w-auto max-w-full rounded-[2px] border border-brown/15 object-contain shadow-soft ${natural ? 'max-h-[27svh]' : 'max-h-full'}`}
+            className="relative block h-auto w-full rounded-[2px] border border-brown/15 object-contain shadow-soft"
           />
-          <span className="pointer-events-none absolute right-1.5 top-1.5 flex h-7 w-7 items-center justify-center rounded-full bg-[#3b2a20]/55 text-xs text-cream opacity-80 backdrop-blur-sm transition group-hover:opacity-100" aria-hidden="true">
+          <span className="pointer-events-none absolute right-2.5 top-2.5 flex h-7 w-7 items-center justify-center rounded-full bg-[#3b2a20]/55 text-xs text-cream opacity-80 backdrop-blur-sm transition group-hover:opacity-100" aria-hidden="true">
             ⤢
           </span>
-          <figcaption className="pointer-events-none absolute inset-x-1 bottom-0 flex h-5 items-center justify-center truncate text-center font-hand text-base leading-none text-ink sm:h-6 sm:text-lg">
+          <figcaption className="pointer-events-none mt-1.5 w-full truncate text-center font-hand text-base leading-none text-ink sm:text-lg">
             {entry.caption || '🤍'}
           </figcaption>
         </button>
@@ -195,8 +195,9 @@ function PhotoSpread({
   };
 
   if (count === 1) {
+    const landscape = isScrapbookPhotoLandscape(photos[0].photo);
     return (
-      <div className="mx-auto h-full w-full max-w-[min(100%,56rem)]">
+      <div className={`mx-auto w-full ${landscape ? 'max-w-6xl' : 'max-w-md sm:max-w-lg'}`}>
         {renderPhoto(photos[0], 0)}
       </div>
     );
@@ -204,15 +205,8 @@ function PhotoSpread({
 
   if (count === 2) {
     const bothLandscape = photos.every((entry) => isScrapbookPhotoLandscape(entry.photo));
-    if (bothLandscape) {
-      return (
-        <div className="flex h-full min-h-0 w-full flex-col items-center justify-center gap-3 sm:grid sm:grid-cols-2 sm:gap-4">
-          {photos.map((entry, index) => renderPhoto(entry, index, '', true))}
-        </div>
-      );
-    }
     return (
-      <div className="grid h-full min-h-0 w-full grid-cols-2 gap-2 sm:gap-4">
+      <div className={`mx-auto grid w-full grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6 ${bothLandscape ? 'max-w-7xl' : 'max-w-4xl'}`}>
         {photos.map((entry, index) => renderPhoto(entry, index))}
       </div>
     );
@@ -220,19 +214,17 @@ function PhotoSpread({
 
   if (count === 3) {
     return (
-      <div className="grid h-full min-h-0 w-full grid-rows-2 gap-2 sm:gap-3">
-        <div className="grid min-h-0 grid-cols-2 gap-2 sm:gap-4">
-          {renderPhoto(photos[0], 0)}
-          {renderPhoto(photos[1], 1)}
-        </div>
-        <div className="mx-auto min-h-0 w-full max-w-[min(100%,32rem)]">{renderPhoto(photos[2], 2)}</div>
+      <div className="mx-auto grid w-full max-w-7xl grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6">
+        {renderPhoto(photos[0], 0)}
+        {renderPhoto(photos[1], 1)}
+        <div className="w-full sm:col-span-2 sm:mx-auto sm:w-[calc(50%-0.75rem)]">{renderPhoto(photos[2], 2)}</div>
       </div>
     );
   }
 
-  // Four or more photos are shown in a compact 2 × 2 spread.
+  // Four or more photos are shown in a balanced 2 × 2 spread.
   return (
-    <div className="grid h-full min-h-0 w-full grid-cols-2 grid-rows-2 gap-2 sm:gap-3">
+    <div className="mx-auto grid w-full max-w-6xl grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6">
       {photos.slice(0, 4).map((entry, index) => renderPhoto(entry, index))}
     </div>
   );
@@ -356,7 +348,7 @@ export default function MemoryLanePage() {
   };
 
   return (
-    <div className="section-shell -mb-10 flex h-[calc(100svh-3.5rem)] flex-col overflow-hidden pb-1 pt-2 sm:h-[calc(100svh-4rem)] sm:pt-3">
+    <div className="section-shell -mb-10 pb-8 pt-2 sm:pt-3">
       {/* Compact album header */}
       <div className="flex shrink-0 items-center justify-between gap-2 pb-2">
         <div className="min-w-0">
@@ -402,9 +394,9 @@ export default function MemoryLanePage() {
             })}
           </div>
 
-          {/* The album page itself: fits the available viewport height */}
+          {/* The album page itself: grows with its photos and scrolls naturally */}
           <section
-            className={`relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-[1.6rem] border-2 shadow-card sm:rounded-[1.9rem] ${
+            className={`relative flex flex-col overflow-hidden rounded-[1.6rem] border-2 shadow-card sm:rounded-[1.9rem] ${
               isFinale ? 'border-[#D9A84E]/50' : 'border-brown/15'
             }`}
             style={{
@@ -459,14 +451,14 @@ export default function MemoryLanePage() {
               </p>
             </div>
 
-            {/* Photo area constrained to the remaining height */}
-            <div className="relative z-10 flex min-h-0 flex-1 items-center justify-center px-2 py-1.5 sm:px-5 sm:py-2">
+            {/* Photo area: photo-first layouts, as tall as the photos need */}
+            <div className="relative z-10 flex flex-col items-center px-2 py-3 sm:px-5 sm:py-4">
               {photos.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-brown/25 bg-cream/70 px-4 py-6 text-center">
                   <p className="font-hand text-2xl text-ink">{messages.memoryEmpty}</p>
                 </div>
               ) : isFinale ? (
-                <div className="h-full w-full">
+                <div className="w-full">
                   <PhotoSpread photos={visiblePhotos} onOpen={(photo) => openLightbox(safeIndex, spreadStart + photo)} />
                 </div>
               ) : (
@@ -477,7 +469,7 @@ export default function MemoryLanePage() {
                     animate={{ opacity: 1, x: 0 }}
                     exit={{ opacity: 0, x: -14 }}
                     transition={{ duration: 0.28, ease: 'easeOut' }}
-                    className="h-full min-h-0 w-full"
+                    className="w-full"
                   >
                     <PhotoSpread photos={visiblePhotos} onOpen={(photo) => openLightbox(safeIndex, spreadStart + photo)} />
                   </motion.div>
@@ -486,7 +478,7 @@ export default function MemoryLanePage() {
 
               {/* Internal spread pagination for chapters with more than four photos */}
               {spreadCount > 1 && (
-                <div className="absolute bottom-1 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-brown/15 bg-cream/95 px-2.5 py-1 shadow-soft">
+                <div className="relative z-20 mt-3 flex items-center gap-1.5 rounded-full border border-brown/15 bg-cream/95 px-2.5 py-1 shadow-soft">
                   <button
                     type="button"
                     onClick={() => setSpreadIndex((value) => (value - 1 + spreadCount) % spreadCount)}

@@ -6,6 +6,14 @@ import type { LetterConfig } from './schema';
 
 export const letters: LetterConfig[] = [...personalConfig.letters, ...personalConfig.gardenNotes];
 
+/* Envelopes shown on the Letters page. Only the approved birthday letter is
+   listed now. To add a new envelope later, add its id here (and its content in
+   private/content/letters.ts or gardenNotes.ts). */
+export const lettersPageLetterIds: string[] = ['birthday'];
+export const lettersPageLetters: LetterConfig[] = letters.filter((letter) =>
+  lettersPageLetterIds.includes(letter.id),
+);
+
 export const standardLetters = letters.filter((letter) => letter.kind !== 'garden');
 export const gardenNotes = letters.filter((letter) => letter.kind === 'garden');
 

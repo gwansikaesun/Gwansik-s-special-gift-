@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { stepsCopy } from '../config/messages';
@@ -69,10 +69,12 @@ const PALETTES: Record<StepAtmosphere, Palette> = {
 
 function StepsScene({
   holding,
+  kissing,
   atmosphere,
   onObject,
 }: {
   holding: boolean;
+  kissing: boolean;
   atmosphere: StepAtmosphere;
   onObject: (id: StepObjectId) => void;
 }) {
@@ -80,6 +82,12 @@ function StepsScene({
   const girlHand = holding ? { x: 371, y: 326 } : { x: 351, y: 331 };
   const boyHand = holding ? { x: 369, y: 327 } : { x: 385, y: 334 };
   const fade = { transition: 'fill 900ms ease, opacity 900ms ease' } as const;
+  const lean = (direction: 1 | -1) => ({
+    transform: kissing ? `translate(${direction * 8}px, 0px) rotate(${direction * 4}deg)` : 'translate(0px, 0px) rotate(0deg)',
+    transformBox: 'fill-box' as const,
+    transformOrigin: '50% 100%',
+    transition: 'transform 650ms cubic-bezier(0.34, 1.3, 0.64, 1)',
+  });
 
   return (
     <div className="relative w-full overflow-hidden" style={{ background: p.sky, transition: 'background 900ms ease' }}>
@@ -88,9 +96,11 @@ function StepsScene({
         className="block h-auto max-h-[60svh] w-full select-none"
         role="img"
         aria-label={
-          holding
-            ? 'An illustrated college staircase in soft light. Two people sit close together on the steps, holding hands, with a little heart floating above them.'
-            : 'An illustrated college staircase in soft light. Two people sit next to each other on the steps.'
+          kissing
+            ? 'An illustrated college staircase in soft light. Two people sit close together on the steps and share a gentle kiss, with white hearts floating around them.'
+            : holding
+              ? 'An illustrated college staircase in soft light. Two people sit close together on the steps, holding hands, with a little heart floating above them.'
+              : 'An illustrated college staircase in soft light. Two people sit next to each other on the steps.'
         }
       >
         <defs>
@@ -303,6 +313,7 @@ function StepsScene({
           <ellipse cx="402" cy="390" rx="40" ry="8" fill="rgba(60,35,18,0.2)" />
 
           {/* Girl */}
+          <g style={lean(1)}>
           <g className="animate-floaty" style={{ animationDuration: '7s' }}>
             <path d="M318 320 L316 374" stroke="#6B4A3A" strokeWidth="13" strokeLinecap="round" />
             <path d="M340 320 L340 376" stroke="#6B4A3A" strokeWidth="13" strokeLinecap="round" />
@@ -314,7 +325,7 @@ function StepsScene({
             <path d="M307 316 Q318 327 332 329" fill="none" stroke="#F2C6A0" strokeWidth="8" strokeLinecap="round" />
             <path d="M347 288 Q359 300 361 312" fill="none" stroke="#C96E62" strokeWidth="12" strokeLinecap="round" />
             <path d={`M361 312 Q ${(361 + girlHand.x) / 2} ${(312 + girlHand.y) / 2 - 4} ${girlHand.x} ${girlHand.y}`} fill="none" stroke="#F2C6A0" strokeWidth="8" strokeLinecap="round" />
-            <g transform={holding ? 'rotate(6 332 282)' : undefined} style={{ transition: 'transform 600ms ease' }}>
+            <g transform={kissing ? 'rotate(11 332 282)' : holding ? 'rotate(6 332 282)' : undefined} style={{ transition: 'transform 600ms ease' }}>
               <circle cx="310" cy="252" r="10" fill="#35251C" />
               <circle cx="332" cy="264" r="21" fill="#F4CBA6" stroke="#8A5A3C" strokeWidth="2.2" />
               <path d="M311 264 C308 245 321 236 334 238 C347 238 355 248 353 264 C344 252 322 251 311 264 Z" fill="#35251C" />
@@ -327,8 +338,10 @@ function StepsScene({
               <ellipse cx="347" cy="271" rx="4.2" ry="2.5" fill="#D97F72" opacity="0.6" />
             </g>
           </g>
+          </g>
 
           {/* Boy */}
+          <g style={lean(-1)}>
           <g className="animate-floaty" style={{ animationDuration: '7.6s', animationDelay: '-1.2s' }}>
             <path d="M394 320 L394 376" stroke="#3F5248" strokeWidth="14" strokeLinecap="round" />
             <path d="M418 320 L420 376" stroke="#3F5248" strokeWidth="14" strokeLinecap="round" />
@@ -340,7 +353,7 @@ function StepsScene({
             <path d={`M377 312 Q ${(377 + boyHand.x) / 2} ${(312 + boyHand.y) / 2 - 4} ${boyHand.x} ${boyHand.y}`} fill="none" stroke="#EFC8A6" strokeWidth="8" strokeLinecap="round" />
             <path d="M425 288 Q439 304 431 322" fill="none" stroke="#6F8260" strokeWidth="12" strokeLinecap="round" />
             <path d="M431 322 Q422 331 412 332" fill="none" stroke="#EFC8A6" strokeWidth="8" strokeLinecap="round" />
-            <g transform={holding ? 'rotate(-6 406 280)' : undefined} style={{ transition: 'transform 600ms ease' }}>
+            <g transform={kissing ? 'rotate(-11 406 280)' : holding ? 'rotate(-6 406 280)' : undefined} style={{ transition: 'transform 600ms ease' }}>
               <circle cx="406" cy="260" r="21" fill="#EFC8A6" stroke="#8A5A3C" strokeWidth="2.2" />
               <path d="M385 260 C382 241 395 232 408 234 C422 235 431 246 428 262 C420 249 397 248 388 260 Z" fill="#2F2119" />
               <circle cx="398" cy="260" r="2.4" fill="#3B2A20" />
@@ -350,6 +363,21 @@ function StepsScene({
               <ellipse cx="419" cy="268" rx="4" ry="2.3" fill="#D97F72" opacity="0.5" />
             </g>
           </g>
+          </g>
+
+          {kissing && (
+            <g>
+              <g className="animate-gentle-bounce">
+                <path d={heartPath(370, 222, 12)} fill="#FFFFFF" stroke="#E9B7A6" strokeWidth="2.2" />
+              </g>
+              <g className="cafe-heart-pop" style={{ transformBox: 'fill-box', transformOrigin: 'center', animationDelay: '0.25s' }}>
+                <path d={heartPath(340, 190, 7)} fill="#FFFFFF" stroke="#E9B7A6" strokeWidth="1.4" />
+              </g>
+              <g className="cafe-heart-pop" style={{ transformBox: 'fill-box', transformOrigin: 'center', animationDelay: '0.55s' }}>
+                <path d={heartPath(402, 188, 8)} fill="#FFFFFF" stroke="#E9B7A6" strokeWidth="1.4" />
+              </g>
+            </g>
+          )}
 
           <circle cx={girlHand.x} cy={girlHand.y} r="6" fill="#F2C6A0" stroke="#8A5A3C" strokeWidth="1.8" style={{ transition: 'cx 500ms ease, cy 500ms ease' }} />
           <circle cx={boyHand.x} cy={boyHand.y} r="6.2" fill="#EFC8A6" stroke="#8A5A3C" strokeWidth="1.8" style={{ transition: 'cx 500ms ease, cy 500ms ease' }} />
@@ -414,6 +442,8 @@ export default function StepsPage() {
   const music = useMusic();
   const [atmosphere, setAtmosphere] = useState<StepAtmosphere>('afternoon');
   const [holding, setHolding] = useState(false);
+  const [kissing, setKissing] = useState(false);
+  const kissTimerRef = useRef<number | null>(null);
   const [selected, setSelected] = useState<StepObjectId | null>(null);
   const [heartBurst, setHeartBurst] = useState(0);
   const [quiet, setQuiet] = useState(false);
@@ -435,10 +465,28 @@ export default function StepsPage() {
     };
   }, [quiet]);
 
+  useEffect(
+    () => () => {
+      if (kissTimerRef.current !== null) window.clearTimeout(kissTimerRef.current);
+    },
+    [],
+  );
+
   const sit = () => {
     setHolding((value) => !value);
     setHeartBurst((value) => value + 1);
     playSfx('hug');
+  };
+
+  const kiss = () => {
+    if (kissing) return;
+    setKissing(true);
+    playSfx('hug');
+    if (kissTimerRef.current !== null) window.clearTimeout(kissTimerRef.current);
+    kissTimerRef.current = window.setTimeout(() => {
+      kissTimerRef.current = null;
+      setKissing(false);
+    }, 2400);
   };
 
   const pickAtmosphere = (next: StepAtmosphere) => {
@@ -472,7 +520,26 @@ export default function StepsPage() {
 
       <section className="paper-card overflow-hidden rounded-[1.75rem] p-3 shadow-card sm:p-4" aria-label="Those little steps">
         <div className="relative overflow-hidden rounded-[1.35rem] border border-brown/15">
-          <StepsScene holding={holding} atmosphere={atmosphere} onObject={handleObject} />
+          <StepsScene holding={holding} kissing={kissing} atmosphere={atmosphere} onObject={handleObject} />
+
+          {/* Floating white hearts during a little kiss */}
+          {kissing && (
+            <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden" aria-hidden="true">
+              {[0, 1, 2, 3, 4, 5].map((index) => (
+                <span
+                  key={`kiss-${index}`}
+                  className="cafe-heart-pop absolute text-lg sm:text-2xl"
+                  style={{
+                    left: `${43 + (index % 3) * 6}%`,
+                    top: `${30 + Math.floor(index / 3) * 8}%`,
+                    animationDelay: `${index * 0.22}s`,
+                  }}
+                >
+                  🤍
+                </span>
+              ))}
+            </div>
+          )}
 
           {/* Heart burst when they sit together */}
           {holding && heartBurst > 0 && (
@@ -536,6 +603,15 @@ export default function StepsPage() {
             </button>
             <button
               type="button"
+              onClick={kiss}
+              disabled={kissing}
+              className="inline-flex min-h-[48px] items-center gap-2 rounded-full border-2 border-rose/45 bg-[#F9E4DF] px-5 py-2.5 text-sm font-extrabold text-[#7E4139] shadow-soft transition hover:bg-[#f5d7cf] active:scale-[0.98] disabled:cursor-wait disabled:opacity-80"
+            >
+              <span aria-hidden="true">💋</span>
+              Kiss me 🤍
+            </button>
+            <button
+              type="button"
               onClick={() => {
                 setQuiet(true);
                 playSfx('soft');
@@ -566,9 +642,11 @@ export default function StepsPage() {
           </div>
 
           <p className="text-center text-xs font-bold leading-relaxed text-brown/80">
-            {holding
-              ? 'Kai pidichu konjam neram summa irundhom. 🤍'
-              : 'Tap the tree, the window, the noticeboard, the stairs or the space beside Gwan-sik for a little note.'}
+            {kissing
+              ? 'Oru chinna kiss. White hearts ellam nambalkaga. 🤍'
+              : holding
+                ? 'Kai pidichu konjam neram summa irundhom. 🤍'
+                : 'Tap the tree, the window, the noticeboard, the stairs or the space beside Gwan-sik for a little note.'}
           </p>
         </div>
       </section>
@@ -604,7 +682,7 @@ export default function StepsPage() {
 
             <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 overflow-y-auto px-3 pb-4">
               <div className="w-full max-w-4xl overflow-hidden rounded-[1.6rem] border-2 border-cream/20 shadow-lift">
-                <StepsScene holding atmosphere={atmosphere} onObject={handleObject} />
+                <StepsScene holding kissing={kissing} atmosphere={atmosphere} onObject={handleObject} />
               </div>
 
               <button type="button" onClick={quietCycle} className="max-w-xl rounded-2xl px-3 py-1 text-center">
@@ -634,6 +712,14 @@ export default function StepsPage() {
                   className="min-h-[44px] rounded-full border border-cream/30 bg-cream/10 px-4 py-2 text-sm font-extrabold text-cream transition hover:bg-cream/20 active:scale-[0.98]"
                 >
                   {holding ? 'Sitting together 🤍' : 'Sit with me'}
+                </button>
+                <button
+                  type="button"
+                  onClick={kiss}
+                  disabled={kissing}
+                  className="min-h-[44px] rounded-full border border-[#ffe7c2]/50 bg-[#ffe7c2]/20 px-4 py-2 text-sm font-extrabold text-[#fff3df] transition hover:bg-[#ffe7c2]/30 active:scale-[0.98] disabled:cursor-wait disabled:opacity-80"
+                >
+                  💋 Kiss me 🤍
                 </button>
               </div>
             </div>

@@ -32,6 +32,7 @@ export const AVATAR_KINDS: CustomerAvatarKind[] = [
 export interface Customer {
   id: string;
   name: string;
+  gender: 'male' | 'female';
   avatar: CustomerAvatarKind;
   accent: string;
 }
@@ -43,6 +44,8 @@ export interface CafeOrder {
   customer: Customer;
   /** Second name for the couple card. Empty for a single friend. */
   partnerName?: string;
+  /** Illustration for the second person in the couple. */
+  partnerAvatar?: CustomerAvatarKind;
   isCouple: boolean;
   cup: CupId;
   drink: DrinkId;
