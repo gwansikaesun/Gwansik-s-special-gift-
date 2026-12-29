@@ -6,6 +6,14 @@ import { isMemoryPlaceholder, memoryCategories } from '../config/memories';
 import { eggMessages, messages } from '../config/messages';
 import { useAudio } from '../context/AudioContext';
 import { Glyph } from '../components/illustrations/Glyphs';
+import {
+  buildScrapbookSpreads,
+  fitSpread,
+  FRAME_X,
+  FRAME_Y,
+  type PhotoSize,
+  type SpreadLayout,
+} from '../utils/scrapbookLayout';
 
 /* Original width / height of each scrapbook photograph, used to size every
    spread from the real image shape without cropping or stretching. */
@@ -42,69 +50,10 @@ const photoRatio = (photo: string): number => {
   return SCRAPBOOK_RATIOS[name] ?? 16 / 9;
 };
 
-type PhotoSize = { w: number; h: number };
-
-/* Minimum rendered image size. Below this, photos are split into more spreads. */
-const MIN_PHOTO_W = 120;
-const MIN_PHOTO_H = 110;
-
-const fitPhoto = (ratio: number, maxW: number, maxH: number): PhotoSize => {
-  const safeRatio = Number.isFinite(ratio) && ratio > 0 ? ratio : 16 / 9;
-  const limitW = Math.max(1, maxW);
-  const limitH = Math.max(1, maxH);
-  let w = limitW;
-  let h = w / safeRatio;
-  if (h > limitH) {
-    h = limitH;
-    w = h * safeRatio;
-  }
-  return { w: Math.max(1, Math.floor(w)), h: Math.max(1, Math.floor(h)) };
-};
-
-/* 1 photo fills the area. 2 sit side by side. 3 use two above and one equally
-   sized centred below. 4 use a balanced 2 x 2 grid. */
-const layoutPhotoSizes = (
-  ratios: number[],
-  W: number,
-  H: number,
-  gap: number,
-  padX: number,
-  padY: number,
-): PhotoSize[] => {
-  const count = ratios.length;
-  if (count === 0) return [];
-  if (count === 1) return [fitPhoto(ratios[0], W - padX, H - padY)];
-  const cellW = (W - gap) / 2;
-  if (count === 2) return ratios.map((ratio) => fitPhoto(ratio, cellW - padX, H - padY));
-  const cellH = (H - gap) / 2;
-  return ratios.map((ratio) => fitPhoto(ratio, cellW - padX, cellH - padY));
-};
-
-/* Paginate photos based on the available area and the photo shapes. */
-const buildSpreads = (ratios: number[], W: number, H: number, gap: number, padX: number, padY: number): number[][] => {
-  const spreads: number[][] = [];
-  let start = 0;
-  const fits = (count: number): boolean => {
-    const sizes = layoutPhotoSizes(ratios.slice(start, start + count), W, H, gap, padX, padY);
-    return sizes.length === count && sizes.every((size) => size.w >= MIN_PHOTO_W && size.h >= MIN_PHOTO_H);
-  };
-  while (start < ratios.length) {
-    const remaining = ratios.length - start;
-    let take = 1;
-    if (remaining >= 4) {
-      if (fits(4)) take = 4;
-      else if (fits(2)) take = 2;
-    } else if (remaining === 3) {
-      if (fits(3)) take = 3;
-      else if (fits(2)) take = 2;
-    } else if (remaining === 2) {
-      if (fits(2)) take = 2;
-    }
-    spreads.push(Array.from({ length: take }, (_, offset) => start + offset));
-    start += take;
-  }
-  return spreads.length > 0 ? spreads : [[]];
-};
+/* Minimum comfortable photo size. Photos only move to another spread when
+   they cannot reach this size in the measured area. */
+const minComfort = (isCompact: boolean): { short: number; long: number } =>
+  isCompact ? { short: 78, long: 110 } : { short: 82, long: 120 };
 
 /** Tasteful peacock feather motif for the closing chapter. */
 function PeacockFeather({ className = '' }: { className?: string }) {
@@ -240,14 +189,14 @@ function ChapterDecor({ index }: { index: number }) {
 
 function PhotoSpread({
   photos,
-  sizes,
+  layout,
   area,
   gap,
   onOpen,
   disabledRotation = false,
 }: {
   photos: MemoryEntry[];
-  sizes: PhotoSize[];
+  layout: SpreadLayout | null;
   area: { w: number; h: number };
   gap: number;
   onOpen: (photoIndex: number) => void;
@@ -255,13 +204,12 @@ function PhotoSpread({
 }) {
   const count = photos.length;
 
-  const renderPhoto = (entry: MemoryEntry, photoIndex: number, extraClass = '') => {
+  const renderPhoto = (entry: MemoryEntry, photoIndex: number, size: PhotoSize) => {
     const hasPhoto = Boolean(entry.photo);
     const rotate = disabledRotation ? 0 : (photoIndex % 2 === 0 ? -0.8 : 0.8);
-    const size = sizes[photoIndex] ?? { w: 1, h: 1 };
     if (!hasPhoto) {
       return (
-        <figure key={entry.id} className={`flex h-full min-h-0 w-full items-center justify-center ${extraClass}`}>
+        <figure key={entry.id} className="flex items-center justify-center">
           <div className="flex min-h-[12rem] w-full flex-col items-center justify-center rounded-2xl border border-dashed border-brown/25 bg-cream/70 px-3 py-6 text-center">
             <Glyph name={isMemoryPlaceholder(entry) && entry.art === 'heart' ? 'heart' : 'memories'} className="h-16 w-16" />
             <p className="mt-2 font-hand text-xl leading-tight text-ink">{messages.memoryEmpty}</p>
@@ -270,28 +218,32 @@ function PhotoSpread({
       );
     }
     return (
-      <figure key={entry.id} className={`flex min-h-0 min-w-0 items-center justify-center ${extraClass}`}>
+      <figure
+        key={entry.id}
+        className="flex shrink-0 items-center justify-center"
+        style={{ width: size.w + FRAME_X, height: size.h + FRAME_Y }}
+      >
         <button
           type="button"
           onClick={() => onOpen(photoIndex)}
-          className="polaroid group relative inline-flex min-w-0 max-w-full flex-col items-center rounded-[4px] p-1.5 pb-2.5 shadow-card transition duration-300 hover:-translate-y-0.5 hover:shadow-lift focus-visible:outline-offset-4 sm:p-2 sm:pb-3"
-          style={{ transform: `rotate(${rotate}deg)` }}
+          className="polaroid group relative inline-flex shrink-0 flex-col items-center rounded-[4px] p-1.5 pb-2 shadow-card transition duration-300 hover:-translate-y-0.5 hover:shadow-lift focus-visible:outline-offset-4"
+          style={{ transform: `rotate(${rotate}deg)`, width: size.w + 12 }}
           aria-label={`Open photo ${photoIndex + 1} of ${count} full screen`}
         >
           <span className="tape-piece pointer-events-none -top-2.5 left-1/2 z-10 -translate-x-1/2 -rotate-2 scale-75" aria-hidden="true" />
           <img
             src={entry.photo}
             alt={entry.caption || `Memory photo ${photoIndex + 1}`}
-            loading="lazy"
+            loading="eager"
             decoding="async"
-            style={{ width: size.w, height: size.h }}
-            className="relative block max-h-full max-w-full rounded-[2px] border border-brown/15 object-contain shadow-soft"
+            style={{ width: size.w, height: size.h, maxWidth: 'none', maxHeight: 'none' }}
+            className="relative block rounded-[2px] border border-brown/15 object-contain shadow-soft"
           />
-          <span className="pointer-events-none absolute right-2.5 top-2.5 flex h-7 w-7 items-center justify-center rounded-full bg-[#3b2a20]/55 text-xs text-cream opacity-80 backdrop-blur-sm transition group-hover:opacity-100" aria-hidden="true">
+          <span className="pointer-events-none absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full bg-[#3b2a20]/55 text-xs text-cream opacity-80 backdrop-blur-sm transition group-hover:opacity-100" aria-hidden="true">
             ⤢
           </span>
           <figcaption
-            className="pointer-events-none mt-1.5 w-full truncate text-center font-hand text-base leading-none text-ink sm:text-lg"
+            className="pointer-events-none mt-1.5 w-full truncate text-center font-hand text-[15px] leading-[18px] text-ink"
             style={{ maxWidth: size.w }}
           >
             {entry.caption || '🤍'}
@@ -301,45 +253,20 @@ function PhotoSpread({
     );
   };
 
-  if (count === 1) {
-    return (
-      <div className="flex items-center justify-center" style={{ width: area.w, height: area.h }}>
-        {renderPhoto(photos[0], 0)}
-      </div>
-    );
+  if (!layout || layout.rows.length === 0) {
+    return <div className="flex items-center justify-center" style={{ width: area.w, height: area.h }} />;
   }
 
-  if (count === 2) {
-    return (
-      <div
-        className="grid grid-cols-2 grid-rows-1"
-        style={{ width: area.w, height: area.h, columnGap: gap }}
-      >
-        {photos.map((entry, index) => renderPhoto(entry, index))}
-      </div>
-    );
-  }
-
-  if (count === 3) {
-    return (
-      <div
-        className="grid grid-cols-2 grid-rows-2"
-        style={{ width: area.w, height: area.h, columnGap: gap, rowGap: gap }}
-      >
-        {renderPhoto(photos[0], 0)}
-        {renderPhoto(photos[1], 1)}
-        <div className="col-span-2 flex min-h-0 items-center justify-center">{renderPhoto(photos[2], 2)}</div>
-      </div>
-    );
-  }
-
-  // Four photos use a balanced 2 × 2 spread.
   return (
     <div
-      className="grid grid-cols-2 grid-rows-2"
-      style={{ width: area.w, height: area.h, columnGap: gap, rowGap: gap }}
+      className="flex flex-col items-center justify-center"
+      style={{ width: area.w, height: area.h, rowGap: gap }}
     >
-      {photos.slice(0, 4).map((entry, index) => renderPhoto(entry, index))}
+      {layout.rows.map((row, rowIndex) => (
+        <div key={rowIndex} className="flex items-center justify-center" style={{ columnGap: gap }}>
+          {row.map((item) => renderPhoto(photos[item.photo], item.photo, { w: item.w, h: item.h }))}
+        </div>
+      ))}
     </div>
   );
 }
@@ -366,45 +293,60 @@ export default function MemoryLanePage() {
   );
 
   const [area, setArea] = useState(() => ({
-    w: Math.max(260, (typeof window !== 'undefined' ? Math.min(window.innerWidth, 1152) : 1088) - (typeof window !== 'undefined' && window.innerWidth >= 640 ? 48 : 32)),
-    h: Math.max(160, (typeof window !== 'undefined' ? window.innerHeight : 800) - (typeof window !== 'undefined' && window.innerWidth >= 640 ? 76 : 68) - 190),
+    w: Math.max(260, (typeof window !== 'undefined' ? Math.min(window.innerWidth, 1152) : 1088) - (typeof window !== 'undefined' && window.innerWidth >= 640 ? 80 : 48)),
+    h: Math.max(160, (typeof window !== 'undefined' ? window.innerHeight : 800) - (typeof window !== 'undefined' && window.innerWidth >= 640 ? 76 : 68) - 230),
   }));
   const [headerHeight, setHeaderHeight] = useState(() => (typeof window !== 'undefined' && window.innerWidth >= 640 ? 76 : 68));
+  const [viewportWidth, setViewportWidth] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 1280));
 
   const photoRatios = useMemo(() => photos.map((entry) => photoRatio(entry.photo)), [photos]);
 
-  const gap = area.w >= 640 ? 16 : 10;
-  const padX = area.w >= 640 ? 18 : 14;
-  const padY = area.w >= 640 ? 46 : 40;
+  const isCompact = viewportWidth < 640;
+  const gap = isCompact ? 8 : 14;
+  const { short: minShort, long: minLong } = minComfort(isCompact);
+  const paginationBarHeight = area.w < 400 ? 42 : 44;
 
+  // Pagination happens only when a spread cannot give comfortable photos.
   const baseSpreads = useMemo(
-    () => buildSpreads(photoRatios, area.w, area.h, gap, padX, padY),
-    [photoRatios, area.w, area.h, gap, padX, padY],
+    () => buildScrapbookSpreads(photoRatios, area.w, area.h, gap, minShort, minLong),
+    [photoRatios, area.w, area.h, gap, minShort, minLong],
   );
   const multiSpread = baseSpreads.length > 1;
-  const photoH = multiSpread ? Math.max(80, area.h - 40) : area.h;
+  const photoH = multiSpread ? Math.max(120, area.h - paginationBarHeight) : area.h;
   const spreads = useMemo(
-    () => (multiSpread ? buildSpreads(photoRatios, area.w, photoH, gap, padX, padY) : baseSpreads),
-    [multiSpread, photoRatios, area.w, photoH, gap, padX, padY, baseSpreads],
+    () => (multiSpread ? buildScrapbookSpreads(photoRatios, area.w, photoH, gap, minShort, minLong) : baseSpreads),
+    [multiSpread, photoRatios, area.w, photoH, gap, minShort, minLong, baseSpreads],
   );
   const spreadCount = Math.max(1, spreads.length);
   const safeSpread = Math.min(spreadIndex, spreadCount - 1);
   const visibleIndices = spreads[safeSpread] ?? [];
   const visiblePhotos = visibleIndices.map((index) => photos[index]);
-  const spreadSizes = useMemo(
-    () => layoutPhotoSizes(visibleIndices.map((index) => photoRatios[index]), area.w, photoH, gap, padX, padY),
-    [visibleIndices, photoRatios, area.w, photoH, gap, padX, padY],
+  const spreadLayout = useMemo(
+    () => fitSpread(visibleIndices.map((index) => photoRatios[index]), area.w, photoH, gap),
+    [visibleIndices, photoRatios, area.w, photoH, gap],
   );
 
   useEffect(() => {
+    const headerEl = document.querySelector('header');
     const measureHeader = () => {
-      const header = document.querySelector('header')?.getBoundingClientRect();
-      if (header) setHeaderHeight(Math.round(header.height));
+      const rect = headerEl?.getBoundingClientRect();
+      if (rect) setHeaderHeight(Math.round(rect.height));
     };
+    const measureViewport = () => setViewportWidth(window.innerWidth);
     measureHeader();
+    measureViewport();
     window.addEventListener('resize', measureHeader);
+    window.addEventListener('resize', measureViewport);
+    const headerObserver = headerEl ? new ResizeObserver(measureHeader) : null;
+    if (headerEl && headerObserver) headerObserver.observe(headerEl);
     const photoArea = photoAreaRef.current;
-    if (!photoArea) return () => window.removeEventListener('resize', measureHeader);
+    if (!photoArea) {
+      return () => {
+        window.removeEventListener('resize', measureHeader);
+        window.removeEventListener('resize', measureViewport);
+        headerObserver?.disconnect();
+      };
+    }
     const observer = new ResizeObserver((entries) => {
       const rect = entries[0]?.contentRect;
       if (!rect) return;
@@ -417,6 +359,8 @@ export default function MemoryLanePage() {
     observer.observe(photoArea);
     return () => {
       window.removeEventListener('resize', measureHeader);
+      window.removeEventListener('resize', measureViewport);
+      headerObserver?.disconnect();
       observer.disconnect();
     };
   }, []);
@@ -460,7 +404,13 @@ export default function MemoryLanePage() {
     const dx = touch.clientX - start.x;
     const dy = touch.clientY - start.y;
     if (Math.abs(dx) > 56 && Math.abs(dx) > Math.abs(dy) * 1.4) {
-      goTo(safeIndex + (dx < 0 ? 1 : -1));
+      const direction = dx < 0 ? 1 : -1;
+      if (spreadCount > 1) {
+        setSpreadIndex((value) => (value + direction + spreadCount) % spreadCount);
+        playSfx('page');
+      } else {
+        goTo(safeIndex + direction);
+      }
     }
   };
 
@@ -626,7 +576,7 @@ export default function MemoryLanePage() {
               ) : isFinale ? (
                 <PhotoSpread
                   photos={visiblePhotos}
-                  sizes={spreadSizes}
+                  layout={spreadLayout}
                   area={{ w: area.w, h: photoH }}
                   gap={gap}
                   onOpen={(photo) => openLightbox(safeIndex, visibleIndices[photo])}
@@ -643,7 +593,7 @@ export default function MemoryLanePage() {
                   >
                     <PhotoSpread
                       photos={visiblePhotos}
-                      sizes={spreadSizes}
+                      layout={spreadLayout}
                       area={{ w: area.w, h: photoH }}
                       gap={gap}
                       onOpen={(photo) => openLightbox(safeIndex, visibleIndices[photo])}
