@@ -6,7 +6,105 @@ import { isMemoryPlaceholder, memoryCategories } from '../config/memories';
 import { eggMessages, messages } from '../config/messages';
 import { useAudio } from '../context/AudioContext';
 import { Glyph } from '../components/illustrations/Glyphs';
-import { isScrapbookPhotoLandscape } from '../config/scrapbookOrientation';
+
+/* Original width / height of each scrapbook photograph, used to size every
+   spread from the real image shape without cropping or stretching. */
+const SCRAPBOOK_RATIOS: Record<string, number> = {
+  'page-01.webp': 1600 / 900,
+  'page-02.webp': 1600 / 900,
+  'page-03.webp': 1600 / 900,
+  'page-04.webp': 1600 / 900,
+  'page-05.webp': 1600 / 900,
+  'page-06.webp': 788 / 1400,
+  'page-07.webp': 787 / 1400,
+  'page-08.webp': 1599 / 899,
+  'page-09.webp': 787 / 1400,
+  'page-10.webp': 1599 / 899,
+  'page-11.webp': 1599 / 899,
+  'page-12.webp': 1599 / 899,
+  'page-13.webp': 1599 / 899,
+  'page-14.webp': 1599 / 899,
+  'page-15.webp': 1600 / 900,
+  'page-16.webp': 1280 / 720,
+  'page-17.webp': 788 / 1400,
+  'page-18.webp': 1600 / 900,
+  'page-19.webp': 1280 / 720,
+  'page-21.webp': 1400 / 787,
+  'page-22.webp': 788 / 1400,
+  'page-23.webp': 1599 / 899,
+  'page-24.webp': 1599 / 899,
+  'page-25.webp': 1600 / 900,
+  'page-26.webp': 1600 / 900,
+};
+
+const photoRatio = (photo: string): number => {
+  const name = photo.split('/').pop() ?? photo;
+  return SCRAPBOOK_RATIOS[name] ?? 16 / 9;
+};
+
+type PhotoSize = { w: number; h: number };
+
+/* Minimum rendered image size. Below this, photos are split into more spreads. */
+const MIN_PHOTO_W = 120;
+const MIN_PHOTO_H = 110;
+
+const fitPhoto = (ratio: number, maxW: number, maxH: number): PhotoSize => {
+  const safeRatio = Number.isFinite(ratio) && ratio > 0 ? ratio : 16 / 9;
+  const limitW = Math.max(1, maxW);
+  const limitH = Math.max(1, maxH);
+  let w = limitW;
+  let h = w / safeRatio;
+  if (h > limitH) {
+    h = limitH;
+    w = h * safeRatio;
+  }
+  return { w: Math.max(1, Math.floor(w)), h: Math.max(1, Math.floor(h)) };
+};
+
+/* 1 photo fills the area. 2 sit side by side. 3 use two above and one equally
+   sized centred below. 4 use a balanced 2 x 2 grid. */
+const layoutPhotoSizes = (
+  ratios: number[],
+  W: number,
+  H: number,
+  gap: number,
+  padX: number,
+  padY: number,
+): PhotoSize[] => {
+  const count = ratios.length;
+  if (count === 0) return [];
+  if (count === 1) return [fitPhoto(ratios[0], W - padX, H - padY)];
+  const cellW = (W - gap) / 2;
+  if (count === 2) return ratios.map((ratio) => fitPhoto(ratio, cellW - padX, H - padY));
+  const cellH = (H - gap) / 2;
+  return ratios.map((ratio) => fitPhoto(ratio, cellW - padX, cellH - padY));
+};
+
+/* Paginate photos based on the available area and the photo shapes. */
+const buildSpreads = (ratios: number[], W: number, H: number, gap: number, padX: number, padY: number): number[][] => {
+  const spreads: number[][] = [];
+  let start = 0;
+  const fits = (count: number): boolean => {
+    const sizes = layoutPhotoSizes(ratios.slice(start, start + count), W, H, gap, padX, padY);
+    return sizes.length === count && sizes.every((size) => size.w >= MIN_PHOTO_W && size.h >= MIN_PHOTO_H);
+  };
+  while (start < ratios.length) {
+    const remaining = ratios.length - start;
+    let take = 1;
+    if (remaining >= 4) {
+      if (fits(4)) take = 4;
+      else if (fits(2)) take = 2;
+    } else if (remaining === 3) {
+      if (fits(3)) take = 3;
+      else if (fits(2)) take = 2;
+    } else if (remaining === 2) {
+      if (fits(2)) take = 2;
+    }
+    spreads.push(Array.from({ length: take }, (_, offset) => start + offset));
+    start += take;
+  }
+  return spreads.length > 0 ? spreads : [[]];
+};
 
 /** Tasteful peacock feather motif for the closing chapter. */
 function PeacockFeather({ className = '' }: { className?: string }) {
@@ -140,14 +238,18 @@ function ChapterDecor({ index }: { index: number }) {
   );
 }
 
-const MAX_SPREAD_PHOTOS = 4;
-
 function PhotoSpread({
   photos,
+  sizes,
+  area,
+  gap,
   onOpen,
   disabledRotation = false,
 }: {
   photos: MemoryEntry[];
+  sizes: PhotoSize[];
+  area: { w: number; h: number };
+  gap: number;
   onOpen: (photoIndex: number) => void;
   disabledRotation?: boolean;
 }) {
@@ -156,9 +258,10 @@ function PhotoSpread({
   const renderPhoto = (entry: MemoryEntry, photoIndex: number, extraClass = '') => {
     const hasPhoto = Boolean(entry.photo);
     const rotate = disabledRotation ? 0 : (photoIndex % 2 === 0 ? -0.8 : 0.8);
+    const size = sizes[photoIndex] ?? { w: 1, h: 1 };
     if (!hasPhoto) {
       return (
-        <figure key={entry.id} className={`flex w-full items-center justify-center ${extraClass}`}>
+        <figure key={entry.id} className={`flex h-full min-h-0 w-full items-center justify-center ${extraClass}`}>
           <div className="flex min-h-[12rem] w-full flex-col items-center justify-center rounded-2xl border border-dashed border-brown/25 bg-cream/70 px-3 py-6 text-center">
             <Glyph name={isMemoryPlaceholder(entry) && entry.art === 'heart' ? 'heart' : 'memories'} className="h-16 w-16" />
             <p className="mt-2 font-hand text-xl leading-tight text-ink">{messages.memoryEmpty}</p>
@@ -167,11 +270,11 @@ function PhotoSpread({
       );
     }
     return (
-      <figure key={entry.id} className={`flex w-full min-w-0 flex-col ${extraClass}`}>
+      <figure key={entry.id} className={`flex min-h-0 min-w-0 items-center justify-center ${extraClass}`}>
         <button
           type="button"
           onClick={() => onOpen(photoIndex)}
-          className="polaroid group relative flex w-full min-w-0 flex-col items-center rounded-[4px] p-1.5 pb-2.5 shadow-card transition duration-300 hover:-translate-y-0.5 hover:shadow-lift focus-visible:outline-offset-4 sm:p-2 sm:pb-3"
+          className="polaroid group relative inline-flex min-w-0 max-w-full flex-col items-center rounded-[4px] p-1.5 pb-2.5 shadow-card transition duration-300 hover:-translate-y-0.5 hover:shadow-lift focus-visible:outline-offset-4 sm:p-2 sm:pb-3"
           style={{ transform: `rotate(${rotate}deg)` }}
           aria-label={`Open photo ${photoIndex + 1} of ${count} full screen`}
         >
@@ -181,12 +284,16 @@ function PhotoSpread({
             alt={entry.caption || `Memory photo ${photoIndex + 1}`}
             loading="lazy"
             decoding="async"
-            className="relative block h-auto w-full rounded-[2px] border border-brown/15 object-contain shadow-soft"
+            style={{ width: size.w, height: size.h }}
+            className="relative block max-h-full max-w-full rounded-[2px] border border-brown/15 object-contain shadow-soft"
           />
           <span className="pointer-events-none absolute right-2.5 top-2.5 flex h-7 w-7 items-center justify-center rounded-full bg-[#3b2a20]/55 text-xs text-cream opacity-80 backdrop-blur-sm transition group-hover:opacity-100" aria-hidden="true">
             ⤢
           </span>
-          <figcaption className="pointer-events-none mt-1.5 w-full truncate text-center font-hand text-base leading-none text-ink sm:text-lg">
+          <figcaption
+            className="pointer-events-none mt-1.5 w-full truncate text-center font-hand text-base leading-none text-ink sm:text-lg"
+            style={{ maxWidth: size.w }}
+          >
             {entry.caption || '🤍'}
           </figcaption>
         </button>
@@ -195,18 +302,19 @@ function PhotoSpread({
   };
 
   if (count === 1) {
-    const landscape = isScrapbookPhotoLandscape(photos[0].photo);
     return (
-      <div className={`mx-auto w-full ${landscape ? 'max-w-6xl' : 'max-w-md sm:max-w-lg'}`}>
+      <div className="flex items-center justify-center" style={{ width: area.w, height: area.h }}>
         {renderPhoto(photos[0], 0)}
       </div>
     );
   }
 
   if (count === 2) {
-    const bothLandscape = photos.every((entry) => isScrapbookPhotoLandscape(entry.photo));
     return (
-      <div className={`mx-auto grid w-full grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6 ${bothLandscape ? 'max-w-7xl' : 'max-w-4xl'}`}>
+      <div
+        className="grid grid-cols-2 grid-rows-1"
+        style={{ width: area.w, height: area.h, columnGap: gap }}
+      >
         {photos.map((entry, index) => renderPhoto(entry, index))}
       </div>
     );
@@ -214,17 +322,23 @@ function PhotoSpread({
 
   if (count === 3) {
     return (
-      <div className="mx-auto grid w-full max-w-7xl grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6">
+      <div
+        className="grid grid-cols-2 grid-rows-2"
+        style={{ width: area.w, height: area.h, columnGap: gap, rowGap: gap }}
+      >
         {renderPhoto(photos[0], 0)}
         {renderPhoto(photos[1], 1)}
-        <div className="w-full sm:col-span-2 sm:mx-auto sm:w-[calc(50%-0.75rem)]">{renderPhoto(photos[2], 2)}</div>
+        <div className="col-span-2 flex min-h-0 items-center justify-center">{renderPhoto(photos[2], 2)}</div>
       </div>
     );
   }
 
-  // Four or more photos are shown in a balanced 2 × 2 spread.
+  // Four photos use a balanced 2 × 2 spread.
   return (
-    <div className="mx-auto grid w-full max-w-6xl grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6">
+    <div
+      className="grid grid-cols-2 grid-rows-2"
+      style={{ width: area.w, height: area.h, columnGap: gap, rowGap: gap }}
+    >
       {photos.slice(0, 4).map((entry, index) => renderPhoto(entry, index))}
     </div>
   );
@@ -239,6 +353,7 @@ export default function MemoryLanePage() {
   const touchRef = useRef<{ x: number; y: number } | null>(null);
   const lightboxTouchRef = useRef<{ x: number; y: number } | null>(null);
   const albumRef = useRef<HTMLDivElement>(null);
+  const photoAreaRef = useRef<HTMLDivElement>(null);
 
   const total = memoryCategories.length;
   const safeIndex = total > 0 ? Math.min(categoryIndex, total - 1) : 0;
@@ -250,10 +365,61 @@ export default function MemoryLanePage() {
     [category],
   );
 
-  const spreadCount = Math.max(1, Math.ceil(photos.length / MAX_SPREAD_PHOTOS));
+  const [area, setArea] = useState(() => ({
+    w: Math.max(260, (typeof window !== 'undefined' ? Math.min(window.innerWidth, 1152) : 1088) - (typeof window !== 'undefined' && window.innerWidth >= 640 ? 48 : 32)),
+    h: Math.max(160, (typeof window !== 'undefined' ? window.innerHeight : 800) - (typeof window !== 'undefined' && window.innerWidth >= 640 ? 76 : 68) - 190),
+  }));
+  const [headerHeight, setHeaderHeight] = useState(() => (typeof window !== 'undefined' && window.innerWidth >= 640 ? 76 : 68));
+
+  const photoRatios = useMemo(() => photos.map((entry) => photoRatio(entry.photo)), [photos]);
+
+  const gap = area.w >= 640 ? 16 : 10;
+  const padX = area.w >= 640 ? 18 : 14;
+  const padY = area.w >= 640 ? 46 : 40;
+
+  const baseSpreads = useMemo(
+    () => buildSpreads(photoRatios, area.w, area.h, gap, padX, padY),
+    [photoRatios, area.w, area.h, gap, padX, padY],
+  );
+  const multiSpread = baseSpreads.length > 1;
+  const photoH = multiSpread ? Math.max(80, area.h - 40) : area.h;
+  const spreads = useMemo(
+    () => (multiSpread ? buildSpreads(photoRatios, area.w, photoH, gap, padX, padY) : baseSpreads),
+    [multiSpread, photoRatios, area.w, photoH, gap, padX, padY, baseSpreads],
+  );
+  const spreadCount = Math.max(1, spreads.length);
   const safeSpread = Math.min(spreadIndex, spreadCount - 1);
-  const spreadStart = safeSpread * MAX_SPREAD_PHOTOS;
-  const visiblePhotos = photos.slice(spreadStart, spreadStart + MAX_SPREAD_PHOTOS);
+  const visibleIndices = spreads[safeSpread] ?? [];
+  const visiblePhotos = visibleIndices.map((index) => photos[index]);
+  const spreadSizes = useMemo(
+    () => layoutPhotoSizes(visibleIndices.map((index) => photoRatios[index]), area.w, photoH, gap, padX, padY),
+    [visibleIndices, photoRatios, area.w, photoH, gap, padX, padY],
+  );
+
+  useEffect(() => {
+    const measureHeader = () => {
+      const header = document.querySelector('header')?.getBoundingClientRect();
+      if (header) setHeaderHeight(Math.round(header.height));
+    };
+    measureHeader();
+    window.addEventListener('resize', measureHeader);
+    const photoArea = photoAreaRef.current;
+    if (!photoArea) return () => window.removeEventListener('resize', measureHeader);
+    const observer = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      if (!rect) return;
+      setArea((previous) =>
+        Math.abs(previous.w - rect.width) < 0.5 && Math.abs(previous.h - rect.height) < 0.5
+          ? previous
+          : { w: Math.max(1, rect.width), h: Math.max(1, rect.height) },
+      );
+    });
+    observer.observe(photoArea);
+    return () => {
+      window.removeEventListener('resize', measureHeader);
+      observer.disconnect();
+    };
+  }, []);
 
   const goTo = useCallback(
     (nextIndex: number) => {
@@ -348,9 +514,9 @@ export default function MemoryLanePage() {
   };
 
   return (
-    <div className="section-shell -mb-10 pb-8 pt-2 sm:pt-3">
+    <div className="section-shell -mb-10 flex flex-col overflow-hidden pb-0 pt-1 sm:pt-2" style={{ height: `calc(100dvh - ${headerHeight}px)` }}>
       {/* Compact album header */}
-      <div className="flex shrink-0 items-center justify-between gap-2 pb-2">
+      <div className="flex shrink-0 items-center justify-between gap-2 pb-1">
         <div className="min-w-0">
           <p className="font-hand text-lg leading-none text-burnt sm:text-2xl">A scrapbook of us</p>
           <h1 className="font-display text-xl font-extrabold leading-tight tracking-tight sm:text-3xl">Our Memory Lane</h1>
@@ -373,7 +539,7 @@ export default function MemoryLanePage() {
       ) : (
         <>
           {/* Chapter selection */}
-          <div className="no-scrollbar -mx-1 flex shrink-0 gap-1.5 overflow-x-auto px-1 pb-2" role="group" aria-label="Scrapbook chapters">
+          <div className="no-scrollbar -mx-1 flex shrink-0 gap-1.5 overflow-x-auto px-1 pb-1" role="group" aria-label="Scrapbook chapters">
             {memoryCategories.map((item, index) => {
               const selected = index === safeIndex;
               return (
@@ -382,7 +548,7 @@ export default function MemoryLanePage() {
                   type="button"
                   onClick={() => goTo(index)}
                   aria-pressed={selected}
-                  className={`min-h-[40px] shrink-0 rounded-full border-2 px-3 py-1.5 text-[11px] font-extrabold transition active:scale-[0.98] sm:text-xs ${
+                  className={`min-h-[34px] shrink-0 rounded-full border-2 px-2.5 py-1 text-[10px] font-extrabold transition active:scale-[0.98] sm:text-xs ${
                     selected
                       ? 'border-tangerine bg-tangerine text-ink shadow-soft'
                       : 'border-brown/15 bg-cream/85 text-brown hover:border-tangerine/50 hover:bg-cream'
@@ -394,9 +560,9 @@ export default function MemoryLanePage() {
             })}
           </div>
 
-          {/* The album page itself: grows with its photos and scrolls naturally */}
-          <section
-            className={`relative flex flex-col overflow-hidden rounded-[1.6rem] border-2 shadow-card sm:rounded-[1.9rem] ${
+          {/* The album page itself: fills the viewport without scrolling */}
+            <section
+            className={`relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-[1.6rem] border-2 shadow-card sm:rounded-[1.9rem] ${
               isFinale ? 'border-[#D9A84E]/50' : 'border-brown/15'
             }`}
             style={{
@@ -432,7 +598,7 @@ export default function MemoryLanePage() {
             )}
 
             {/* Chapter title / caption */}
-            <div className="relative z-10 shrink-0 px-3 pt-2 text-center sm:px-6 sm:pt-3">
+            <div className="relative z-10 shrink-0 px-2 pt-1 text-center sm:px-6 sm:pt-2">
               <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5">
                 <p className={`text-[9px] font-extrabold uppercase tracking-[0.18em] ${isFinale ? 'text-[#8a5a1c]' : 'text-burnt'}`}>
                   Chapter {safeIndex + 1} of {total}
@@ -443,24 +609,28 @@ export default function MemoryLanePage() {
                   </span>
                 )}
               </div>
-              <h2 className={`font-display text-xl font-extrabold leading-tight sm:text-3xl ${isFinale ? 'text-[#5a3a12]' : 'text-ink'}`}>
+              <h2 className={`font-display text-base font-extrabold leading-tight sm:text-2xl ${isFinale ? 'text-[#5a3a12]' : 'text-ink'}`}>
                 {category.title}
               </h2>
-              <p className={`mx-auto max-w-2xl font-hand text-[1.2rem] leading-[1.15] sm:text-[1.55rem] ${isFinale ? 'text-[#6b4516]' : 'text-ink'}`}>
+              <p className={`mx-auto max-w-2xl font-hand text-[1.05rem] leading-tight sm:text-[1.3rem] ${isFinale ? 'text-[#6b4516]' : 'text-ink'}`}>
                 {category.intro}
               </p>
             </div>
 
-            {/* Photo area: photo-first layouts, as tall as the photos need */}
-            <div className="relative z-10 flex flex-col items-center px-2 py-3 sm:px-5 sm:py-4">
+            {/* Photo area: fills the remaining height without scrolling */}
+            <div ref={photoAreaRef} className="relative z-10 flex min-h-0 flex-1 flex-col items-center justify-center px-2 py-1.5 sm:px-5 sm:py-2">
               {photos.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-brown/25 bg-cream/70 px-4 py-6 text-center">
                   <p className="font-hand text-2xl text-ink">{messages.memoryEmpty}</p>
                 </div>
               ) : isFinale ? (
-                <div className="w-full">
-                  <PhotoSpread photos={visiblePhotos} onOpen={(photo) => openLightbox(safeIndex, spreadStart + photo)} />
-                </div>
+                <PhotoSpread
+                  photos={visiblePhotos}
+                  sizes={spreadSizes}
+                  area={{ w: area.w, h: photoH }}
+                  gap={gap}
+                  onOpen={(photo) => openLightbox(safeIndex, visibleIndices[photo])}
+                />
               ) : (
                 <AnimatePresence mode="wait">
                   <motion.div
@@ -469,31 +639,37 @@ export default function MemoryLanePage() {
                     animate={{ opacity: 1, x: 0 }}
                     exit={{ opacity: 0, x: -14 }}
                     transition={{ duration: 0.28, ease: 'easeOut' }}
-                    className="w-full"
+                    className="flex min-h-0 items-center justify-center"
                   >
-                    <PhotoSpread photos={visiblePhotos} onOpen={(photo) => openLightbox(safeIndex, spreadStart + photo)} />
+                    <PhotoSpread
+                      photos={visiblePhotos}
+                      sizes={spreadSizes}
+                      area={{ w: area.w, h: photoH }}
+                      gap={gap}
+                      onOpen={(photo) => openLightbox(safeIndex, visibleIndices[photo])}
+                    />
                   </motion.div>
                 </AnimatePresence>
               )}
 
-              {/* Internal spread pagination for chapters with more than four photos */}
+              {/* Internal spread pagination for chapters with more than one spread */}
               {spreadCount > 1 && (
-                <div className="relative z-20 mt-3 flex items-center gap-1.5 rounded-full border border-brown/15 bg-cream/95 px-2.5 py-1 shadow-soft">
+                <div className="relative z-20 mt-1.5 flex shrink-0 items-center gap-1.5 rounded-full border border-brown/15 bg-cream/95 px-2.5 py-1 shadow-soft">
                   <button
                     type="button"
                     onClick={() => setSpreadIndex((value) => (value - 1 + spreadCount) % spreadCount)}
-                    className="flex h-8 w-8 items-center justify-center rounded-full text-brown"
+                    className="flex h-7 w-7 items-center justify-center rounded-full text-brown"
                     aria-label="Previous photos in this chapter"
                   >
                     ‹
                   </button>
-                  <span className="px-1 font-hand text-lg leading-none text-ink">
+                  <span className="px-1 font-hand text-base leading-none text-ink">
                     {safeSpread + 1} / {spreadCount}
                   </span>
                   <button
                     type="button"
                     onClick={() => setSpreadIndex((value) => (value + 1) % spreadCount)}
-                    className="flex h-8 w-8 items-center justify-center rounded-full text-brown"
+                    className="flex h-7 w-7 items-center justify-center rounded-full text-brown"
                     aria-label="Next photos in this chapter"
                   >
                     ›
@@ -536,11 +712,11 @@ export default function MemoryLanePage() {
             )}
 
             {/* Album page controls: always visible */}
-            <div className="relative z-10 flex shrink-0 items-center justify-between gap-2 border-t border-brown/12 bg-cream/60 py-1.5 pl-2 pr-32 backdrop-blur-sm sm:py-2 sm:pl-4 sm:pr-36">
+            <div className="relative z-10 flex shrink-0 items-center justify-between gap-2 border-t border-brown/12 bg-cream/60 py-1 pl-2 pr-28 backdrop-blur-sm sm:py-1.5 sm:pl-4 sm:pr-32">
               <button
                 type="button"
                 onClick={() => goTo(safeIndex - 1)}
-                className="btn-secondary min-h-[42px] px-3 py-1.5 text-xs sm:px-4 sm:text-sm"
+                className="btn-secondary min-h-[36px] px-3 py-1 text-xs sm:px-4 sm:text-sm"
                 aria-label="Previous chapter"
               >
                 ← Previous
@@ -560,7 +736,7 @@ export default function MemoryLanePage() {
               <button
                 type="button"
                 onClick={() => goTo(safeIndex >= total - 1 ? 0 : safeIndex + 1)}
-                className="btn-primary min-h-[42px] px-3 py-1.5 text-xs sm:px-4 sm:text-sm"
+                className="btn-primary min-h-[36px] px-3 py-1 text-xs sm:px-4 sm:text-sm"
                 aria-label={safeIndex >= total - 1 ? 'Open the scrapbook again from chapter one' : 'Next chapter'}
               >
                 {safeIndex >= total - 1 ? 'Start again ↺' : 'Next →'}
