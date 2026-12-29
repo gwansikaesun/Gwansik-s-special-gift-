@@ -34,10 +34,12 @@ Thumbs.db
 # Still excluded: credentials, env files, private photographs and personal media.
 /public/private-photos/*
 !/public/private-photos/README.md
-# Copyrighted songs: local development copies only, never committed.
+# Soundtrack recordings: the six original songs in public/audio/ are tracked
+# and served in production. The distribution permission was confirmed.
 /audio/
 /public/audio/*
 !/public/audio/README.md
+!/public/audio/*.m4a
 .env
 .env.*
 !.env.example

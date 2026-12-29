@@ -1,11 +1,10 @@
 # Audio files
 
-This folder holds the six soundtrack songs for local development and testing.
-They are copyrighted recordings. They are ignored by Git and must not be
-committed to the public repository or deployed publicly unless distribution
-rights are confirmed.
+This folder holds the six original soundtrack songs. They are copyrighted
+recordings. Distribution permission was confirmed by the site owner, so these
+six files are tracked in Git and served by Vercel at `/audio/...`.
 
-Expected local files:
+Files:
 
 - `unna-nenachathum.m4a`
 - `pularaadha.m4a`
@@ -14,8 +13,5 @@ Expected local files:
 - `oh-oh.m4a`
 - `kaathalai-solla-mudiyatha.m4a`
 
-For production, set each song's `audioUrl` in
-`src/config/private/content/world.ts` to an official authorized playback
-source (for example an authorized streaming link), or remove the field.
-The player never pretends to play unavailable audio: it shows a clear
-message and keeps every other control working.
+Each song's `audioUrl` in `src/config/private/content/world.ts` points to its
+file. Keep the files and their order unchanged so the soundtrack keeps working.

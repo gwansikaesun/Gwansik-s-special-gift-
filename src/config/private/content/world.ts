@@ -69,10 +69,9 @@ export const privateSeasons: PersonalConfig['seasons'] = {
 };
 
 /* Our Soundtrack — the six real songs, in this exact order.
-   Audio files live in public/audio/ for local development and testing.
-   They are copyrighted recordings and stay out of Git and public deployments
-   unless distribution rights are confirmed. Replace `audioUrl` with an
-   authorized playback source for production. */
+   Audio files live in public/audio/ and are tracked in Git with the owner's
+   confirmed distribution permission. Vercel serves them at /audio/... for
+   production playback. */
 export const privateSongs: PersonalConfig['songs'] = [
   {
     id: 'song-1',
